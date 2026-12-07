@@ -58,6 +58,10 @@ def load_root_media_extractor() -> Any:
 
     module = importlib.util.module_from_spec(spec)
 
+    project_root = str(PROJECT_ROOT)
+    if project_root not in sys.path:
+        sys.path.append(project_root)
+
     # dataclass/enum 등에서 __module__ 조회가 정상 동작하도록
     # exec_module 전에 sys.modules에 등록한다.
     sys.modules[module_name] = module

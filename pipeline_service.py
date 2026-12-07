@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import subprocess
 import sys
 import threading
@@ -1398,9 +1399,8 @@ def run_2b_and_3_concurrently(
     2개로 동시에 실행해 wall time을 (2b elapsed + 3단계 elapsed)가
     아니라 max(2b elapsed, 3단계 elapsed)로 줄일 수 있다.
 
-    기존 run_module()/run_single_module()은 그대로 두고, 이 함수는
-    run_module()을 두 스레드에서 호출만 한다 (module_timings.csv
-    동시 기록은 _MODULE_TIMING_CSV_LOCK으로 보호됨).
+    두 작업 스레드의 로그는 호출 스레드에서 전달한다. Streamlit UI는
+    호출 스레드의 세션 컨텍스트로 화면을 갱신한다.
 
     run_local_campaign_pipeline()이 2b/3단계 구간에서 이 함수를 호출한다.
     run_paths를 넘기면 그 실행 폴더를 그대로 쓰고, 없으면 기존 차수 폴더를
@@ -1434,6 +1434,7 @@ def run_2b_and_3_concurrently(
 
     errors: list[BaseException] = []
     errors_lock = threading.Lock()
+    log_queue: SimpleQueue[str | None] = SimpleQueue()
 
     def _run(module_name: str) -> None:
         try:
@@ -1444,11 +1445,13 @@ def run_2b_and_3_concurrently(
                 module_arguments=_build_arguments(
                     module_name
                 ),
-                log_callback=log_callback,
+                log_callback=log_queue.put,
             )
         except BaseException as exc:
             with errors_lock:
                 errors.append(exc)
+        finally:
+            log_queue.put(None)
 
     threads = [
         threading.Thread(
@@ -1464,8 +1467,17 @@ def run_2b_and_3_concurrently(
     for thread in threads:
         thread.start()
 
-    for thread in threads:
-        thread.join()
+    remaining_workers = len(threads)
+    try:
+        while remaining_workers:
+            message = log_queue.get()
+            if message is None:
+                remaining_workers -= 1
+            else:
+                _emit_log(message, log_callback=log_callback)
+    finally:
+        for thread in threads:
+            thread.join()
 
     if errors:
         # 둘 다 실패했더라도 첫 번째 오류만 올려서 기존
