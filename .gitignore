@@ -29,3 +29,10 @@ Thumbs.db
 
 # Logs
 *.log
+# Local-only data (누락 sub-pipeline)
+누락/media_누락/
+누락/output_누락/
+
+# Excel temp lock files
+~$*
+/CHANGELOG.md
