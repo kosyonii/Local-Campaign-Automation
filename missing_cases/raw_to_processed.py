@@ -32,9 +32,12 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent / "누락"
+from pipeline_management.pipeline_run_paths import MISSING_OUTPUT_ROOT, MISSING_ROOT
+
+
+BASE_DIR = MISSING_ROOT
 PROJECT_ROOT = BASE_DIR.parent
-OUTPUT_BASE_DIR = BASE_DIR / "output_누락"
+OUTPUT_BASE_DIR = MISSING_OUTPUT_ROOT
 
 # comment_extractor.py는 일반적으로 프로젝트 루트에 위치한다.
 # 누락 폴더 안에 별도 comment_extractor.py가 있으면 script directory가

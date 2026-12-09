@@ -14,15 +14,18 @@ from typing import Any
 
 # 이 파일의 배치 위치:
 #   Local_Campaign_Automation_version7/누락/media_extractor.py
-BASE_DIR = Path(__file__).resolve().parent.parent / "누락"
+from pipeline_management.pipeline_run_paths import MISSING_MEDIA_ROOT, MISSING_OUTPUT_ROOT, MISSING_ROOT
+
+
+BASE_DIR = MISSING_ROOT
 PROJECT_ROOT = BASE_DIR.parent
 
 # 프로젝트 루트의 media_extractor.py를 기준 구현으로 그대로 사용한다.
 ROOT_MEDIA_EXTRACTOR_PATH = PROJECT_ROOT / "data_collection" / "media_extractor.py"
 
 # 누락 전용 산출물 경로
-OUTPUT_DIR = BASE_DIR / "output_누락"
-LOCAL_MEDIA_ROOT = BASE_DIR / "media_누락"
+OUTPUT_DIR = MISSING_OUTPUT_ROOT
+LOCAL_MEDIA_ROOT = MISSING_MEDIA_ROOT
 
 
 # =========================================================

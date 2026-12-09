@@ -14,7 +14,19 @@ import time
 from typing import Callable, Literal
 
 from .pipeline_run_paths import (
-    PIPELINE_MODULES,
+    BUZZ_VOLUME_MODULE,
+    BUZZ_VOLUME_PAYLOAD,
+    MEDIA_ROOT,
+    MISSING_MEDIA_ROOT,
+    MISSING_OUTPUT_ROOT,
+    MISSING_PACKAGE,
+    MISSING_PAYLOAD,
+    MISSING_PIPELINE_MODULES,
+    MISSING_REQUIRED_PATHS,
+    MISSING_ROOT,
+    MODULE_IMPORT_PATHS,
+    OUTPUT_ROOT,
+    PROJECT_ROOT,
     pipeline_script_path,
     PipelineRunPaths,
     find_numbered_run_directories,
@@ -23,41 +35,13 @@ from .pipeline_run_paths import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_ROOT = PROJECT_ROOT / "output"
-MEDIA_ROOT = PROJECT_ROOT / "media"
-
 # Buzz Volume은 날짜별/차수별 실행 폴더와 분리된 공용 작업 폴더다.
 BUZZ_VOLUME_ROOT = OUTPUT_ROOT / "Buzz_Volume"
 BUZZ_VOLUME_COMPLETED_DIR = (
     BUZZ_VOLUME_ROOT / "completed"
 )
 
-# Keep the existing artifact location for missing cases.
-MISSING_ROOT = PROJECT_ROOT / "누락"
-MISSING_PACKAGE = "missing_cases"
-MISSING_CODE_ROOT = PROJECT_ROOT / MISSING_PACKAGE
-MISSING_RUN_PIPELINE = MISSING_CODE_ROOT / "run_pipeline.py"
-MISSING_PAYLOAD = PROJECT_ROOT / "sprinklr_payloads" / "payload_6_1_누락건.json"
-MISSING_OUTPUT_ROOT = MISSING_ROOT / "output_누락"
-MISSING_MEDIA_ROOT = MISSING_ROOT / "media_누락"
-
-MISSING_PIPELINE_MODULES = (
-    "sprinklr_export_excel.py",
-    "raw_to_processed.py",
-    "media_extractor.py",
-    "llm_analysis_pipeline.py",
-)
-
-MISSING_REQUIRED_PATHS = (
-    MISSING_RUN_PIPELINE,
-    *(MISSING_CODE_ROOT / module_name for module_name in MISSING_PIPELINE_MODULES),
-    MISSING_PAYLOAD,
-)
-
 SPRINKLR_MODULE = "sprinklr_export_excel.py"
-BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
-BUZZ_VOLUME_PAYLOAD = PROJECT_ROOT / "sprinklr_payloads" / "buzz_volume_base_payload.json"
 BUZZ_VOLUME_DAILY_START_DATE = date(2026, 7, 1)
 
 CONSUMER_REACTION_MODULE = "consumer_reaction_url.py"
@@ -504,7 +488,7 @@ def run_module(
         log_callback=log_callback,
     )
 
-    module = PIPELINE_MODULES.get(module_name)
+    module = MODULE_IMPORT_PATHS.get(module_name)
     command = [
         sys.executable,
         *(["-m", module] if module else [str(module_path)]),
@@ -1852,7 +1836,7 @@ def run_buzz_volume(
         [
             sys.executable,
             "-m",
-            PIPELINE_MODULES[BUZZ_VOLUME_MODULE],
+            MODULE_IMPORT_PATHS[BUZZ_VOLUME_MODULE],
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

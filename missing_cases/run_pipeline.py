@@ -1,15 +1,12 @@
 from datetime import datetime
-from pathlib import Path
 import subprocess
 import sys
 
 
-MODULES = [
-    "sprinklr_export_excel.py",
-    "raw_to_processed.py",
-    "media_extractor.py",
-    "llm_analysis_pipeline.py",
-]
+from pipeline_management.pipeline_run_paths import MISSING_CODE_ROOT, MISSING_PACKAGE, MISSING_PIPELINE_MODULES, PROJECT_ROOT
+
+
+MODULES = MISSING_PIPELINE_MODULES
 
 
 def parse_datetime(
@@ -54,7 +51,7 @@ def run_module(
         2026-07-27 19:00:00
     """
 
-    module_path = Path(__file__).resolve().parent / module_name
+    module_path = MISSING_CODE_ROOT / module_name
 
     if not module_path.exists():
         raise FileNotFoundError(
@@ -77,8 +74,8 @@ def run_module(
     print("=" * 70)
 
     result = subprocess.run(
-        [sys.executable, "-m", f"missing_cases.{module_path.stem}"],
-        cwd=module_path.parent.parent,
+        [sys.executable, "-m", f"{MISSING_PACKAGE}.{module_path.stem}"],
+        cwd=PROJECT_ROOT,
         input=stdin_text,
         text=True,
         check=False,

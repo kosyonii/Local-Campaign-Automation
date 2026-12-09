@@ -9,6 +9,8 @@ import os
 import re
 import shutil
 from pathlib import Path
+
+from pipeline_management.pipeline_run_paths import MISSING_OUTPUT_ROOT, MISSING_PAYLOAD, MISSING_ROOT
 from typing import Any
 
 from datetime import datetime, timedelta
@@ -61,11 +63,10 @@ print(f"[SPRINKLR MISSING EXPORT LOADED] {CODE_VERSION}")
 #
 # 누락 output:
 #   Local_Campaign_Automation_version4/누락/output_누락/{YYMMDD}_누락/
-BASE_DIR = Path(__file__).resolve().parent.parent / "누락"
+BASE_DIR = MISSING_ROOT
 PROJECT_ROOT = BASE_DIR.parent
 
-PAYLOAD_DIR = PROJECT_ROOT / "sprinklr_payloads"
-OUTPUT_BASE_DIR = BASE_DIR / "output_누락"
+OUTPUT_BASE_DIR = MISSING_OUTPUT_ROOT
 
 # =========================================================
 # Sprinklr pagination configuration
@@ -78,7 +79,7 @@ MAX_PAGES_PER_WIDGET = 1000
 WIDGET_CONFIGS = [
     {
         "widget_name": "6.1. 누락",
-        "payload_path": PAYLOAD_DIR / "payload_6_1_누락건.json",
+        "payload_path": MISSING_PAYLOAD,
     },
 ]
 

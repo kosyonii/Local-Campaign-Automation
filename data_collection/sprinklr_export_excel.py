@@ -12,6 +12,8 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+
+from pipeline_management.pipeline_run_paths import PAYLOAD_DIR
 from typing import Any
 
 from datetime import datetime, timedelta
@@ -64,7 +66,6 @@ print(f"[SPRINKLR EXPORT LOADED] {CODE_VERSION}")
 # 현재 Python 파일이 위치한 프로젝트 루트를 기준으로 경로를 생성한다.
 # 따라서 최상위 프로젝트 폴더 이름이나 사용자 PC 경로가 바뀌어도 동작한다.
 BASE_DIR = Path(__file__).resolve().parent.parent
-PAYLOAD_DIR = BASE_DIR / "sprinklr_payloads"
 OUTPUT_BASE_DIR = BASE_DIR / "output"
 
 # run_pipeline.py가 하위 모듈에 전달하는 실행 전용 환경변수

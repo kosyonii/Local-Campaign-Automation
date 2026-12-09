@@ -6,23 +6,47 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-PIPELINE_MODULES = {
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_ROOT = PROJECT_ROOT / "output"
+MEDIA_ROOT = PROJECT_ROOT / "media"
+PAYLOAD_DIR = PROJECT_ROOT / "sprinklr_payloads"
+BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
+BUZZ_VOLUME_PAYLOAD = PAYLOAD_DIR / "buzz_volume_base_payload.json"
+MISSING_PACKAGE = "missing_cases"
+MISSING_CODE_ROOT = PROJECT_ROOT / MISSING_PACKAGE
+MISSING_RUN_PIPELINE = MISSING_CODE_ROOT / "run_pipeline.py"
+MISSING_ROOT = PROJECT_ROOT / "누락"
+MISSING_OUTPUT_ROOT = MISSING_ROOT / "output_누락"
+MISSING_MEDIA_ROOT = MISSING_ROOT / "media_누락"
+MISSING_PAYLOAD = PAYLOAD_DIR / "payload_6_1_누락건.json"
+MISSING_PIPELINE_MODULES = (
+    "sprinklr_export_excel.py",
+    "raw_to_processed.py",
+    "media_extractor.py",
+    "llm_analysis_pipeline.py",
+)
+MISSING_REQUIRED_PATHS = (
+    MISSING_RUN_PIPELINE,
+    *(MISSING_CODE_ROOT / filename for filename in MISSING_PIPELINE_MODULES),
+    MISSING_PAYLOAD,
+)
+
+MODULE_IMPORT_PATHS = {
     "sprinklr_export_excel.py": "data_collection.sprinklr_export_excel",
     "comment_extractor.py": "data_collection.comment_extractor",
     "consumer_reaction_url.py": "data_collection.consumer_reaction_url",
     "media_extractor.py": "data_collection.media_extractor",
     "raw_to_processed.py": "data_processing.raw_to_processed",
     "llm_analysis_pipeline.py": "data_processing.llm_analysis_pipeline",
-    "buzz_volume_adaptor.py": "buzz_volume.buzz_volume_adaptor",
+    BUZZ_VOLUME_MODULE: "buzz_volume.buzz_volume_adaptor",
 }
 
 
 def pipeline_script_path(project_root: Path, filename: str) -> Path:
-    module = PIPELINE_MODULES.get(filename)
+    module = MODULE_IMPORT_PATHS.get(filename)
     return project_root / filename if module is None else project_root.joinpath(
         *module.split(".")
     ).with_suffix(".py")
-
 
 
 RUN_FOLDER_SUFFIX = "차"

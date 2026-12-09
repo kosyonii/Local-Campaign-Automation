@@ -9,7 +9,14 @@ from typing import Any, Callable
 
 import streamlit as st
 
-from pipeline_management.pipeline_run_paths import pipeline_script_path
+from pipeline_management.pipeline_run_paths import (
+    BUZZ_VOLUME_MODULE,
+    BUZZ_VOLUME_PAYLOAD,
+    MISSING_MEDIA_ROOT,
+    MISSING_OUTPUT_ROOT,
+    PROJECT_ROOT,
+    pipeline_script_path,
+)
 
 
 # =============================================================================
@@ -21,8 +28,6 @@ st.set_page_config(
     page_icon="📊",
     layout="wide",
 )
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 
 REQUIRED_PROJECT_FILES = (
     "pipeline_service.py",
@@ -39,8 +44,6 @@ BUZZ_VOLUME_REQUIRED_FILES = (
     "buzz_volume_adaptor.py",
     "payload/buzz_volume_base_payload.json",
 )
-
-BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
 
 MODULE_LABELS = {
     "sprinklr_export_excel.py": "Sprinklr Export",
@@ -580,7 +583,7 @@ def _check_buzz_environment() -> tuple[
         if relative_path == BUZZ_VOLUME_MODULE:
             file_path = pipeline_script_path(PROJECT_ROOT, relative_path)
         else:
-            file_path = PROJECT_ROOT / "sprinklr_payloads" / Path(relative_path).name
+            file_path = BUZZ_VOLUME_PAYLOAD
         checks.append(
             (
                 relative_path,
@@ -1325,15 +1328,11 @@ def _render_missing_cases_tab() -> None:
         )
 
         predicted_output = (
-            PROJECT_ROOT
-            / "누락"
-            / "output_누락"
+            MISSING_OUTPUT_ROOT
             / f"{input_date}_누락"
         )
         predicted_media = (
-            PROJECT_ROOT
-            / "누락"
-            / "media_누락"
+            MISSING_MEDIA_ROOT
             / f"{input_date}_누락"
         )
 

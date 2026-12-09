@@ -18,6 +18,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from enum import Enum
 from pathlib import Path
+
+from pipeline_management.pipeline_run_paths import BUZZ_VOLUME_PAYLOAD
 from typing import Any
 from zoneinfo import ZoneInfo
 from openpyxl import load_workbook
@@ -43,7 +45,6 @@ warnings.filterwarnings(
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = PROJECT_ROOT / "output"
-PAYLOAD_DIR = PROJECT_ROOT / "sprinklr_payloads"
 
 # Buzz Volume은 날짜별/차수별 파이프라인 폴더와 분리된
 # 공용 작업 폴더를 사용한다.
@@ -2736,7 +2737,7 @@ def main() -> None:
     else:
         target_sheet_name = "로컬 캠페인 리스트_QHB8"
 
-    base_payload_path = PAYLOAD_DIR / "buzz_volume_base_payload.json"
+    base_payload_path = BUZZ_VOLUME_PAYLOAD
 
     base_payload = load_base_payload(base_payload_path)
 

@@ -26,7 +26,10 @@ from dotenv import load_dotenv
 # 1. Configuration
 # =========================================================
 
-BASE_DIR = Path(__file__).resolve().parent.parent / "누락"
+from pipeline_management.pipeline_run_paths import MISSING_OUTPUT_ROOT, MISSING_ROOT
+
+
+BASE_DIR = MISSING_ROOT
 PROJECT_ROOT = BASE_DIR.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 
@@ -41,7 +44,7 @@ load_dotenv(
 # 이 파일은 프로젝트 루트의 `누락/` 폴더에 위치한다.
 # Excel 입력 및 모든 Excel 결과:
 #   누락/output_누락/{YYMMDD}_누락/
-OUTPUT_DIR = BASE_DIR / "output_누락"
+OUTPUT_DIR = MISSING_OUTPUT_ROOT
 
 # prompts와 config는 프로젝트 루트의 공용 리소스를 사용한다.
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
