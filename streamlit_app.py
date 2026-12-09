@@ -9,6 +9,8 @@ from typing import Any, Callable
 
 import streamlit as st
 
+from pipeline_management.pipeline_run_paths import pipeline_script_path
+
 
 # =============================================================================
 # Page / project configuration
@@ -56,7 +58,7 @@ MODULE_ORDER = tuple(MODULE_LABELS)
 SERVICE_IMPORT_ERROR: Exception | None = None
 
 try:
-    from pipeline_service import (
+    from pipeline_management.pipeline_service import (
         PipelineProgress,
         build_buzz_volume_paths,
         build_expected_run_artifacts,
@@ -187,7 +189,10 @@ def _check_environment() -> tuple[
     core_results: list[bool] = []
 
     for file_name in REQUIRED_PROJECT_FILES:
-        file_path = PROJECT_ROOT / file_name
+        if file_name in {"pipeline_service.py", "pipeline_run_paths.py"}:
+            file_path = PROJECT_ROOT / "pipeline_management" / file_name
+        else:
+            file_path = pipeline_script_path(PROJECT_ROOT, file_name)
         exists = file_path.is_file()
         core_results.append(exists)
         checks.append(
@@ -572,7 +577,10 @@ def _check_buzz_environment() -> tuple[
     checks: list[tuple[str, bool, str]] = []
 
     for relative_path in BUZZ_VOLUME_REQUIRED_FILES:
-        file_path = PROJECT_ROOT / relative_path
+        if relative_path == BUZZ_VOLUME_MODULE:
+            file_path = pipeline_script_path(PROJECT_ROOT, relative_path)
+        else:
+            file_path = PROJECT_ROOT / "sprinklr_payloads" / Path(relative_path).name
         checks.append(
             (
                 relative_path,

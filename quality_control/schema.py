@@ -13,6 +13,8 @@ from typing import Any
 RAW_SHEET_ORIGINAL = "Raw Data_원문"
 RAW_SHEET_SUBSIDIARY = "Raw Data_전략법인"
 RAW_SHEETS = (RAW_SHEET_ORIGINAL, RAW_SHEET_SUBSIDIARY)
+TEXT_FIELD = "Conversation Stream"
+ACCOUNT_FIELDS = ("User Name", "Author Screen Name", "Sender Screen Name")
 
 QC_SHEET_FULL = "QC_Full"
 QC_SHEET_CLEAN = "QC_Clean"
@@ -50,6 +52,16 @@ class RawRow:
     @property
     def key(self) -> str:
         return f"{self.sheet}!{self.row_number}"
+
+
+def cell_text(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def row_scan_text(row: RawRow) -> str:
+    """키워드를 찾을 텍스트: 본문 + 계정명."""
+    parts = (cell_text(row.values.get(field)) for field in (TEXT_FIELD, *ACCOUNT_FIELDS))
+    return "\n".join(part for part in parts if part)
 
 
 @dataclass(frozen=True)

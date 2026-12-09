@@ -27,14 +27,23 @@ from typing import Any, Callable
 
 import yaml
 
-from checkpoint_utils import (
+from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
     checkpoint_json_path,
     load_checkpoint_json,
     source_fingerprint,
 )
 
-from .schema import RAW_SHEET_ORIGINAL, GateContext, GateOutcome, RawRow, Verdict
+from .schema import (
+    RAW_SHEET_ORIGINAL,
+    TEXT_FIELD,
+    GateContext,
+    GateOutcome,
+    RawRow,
+    Verdict,
+    cell_text,
+    row_scan_text,
+)
 from .scope_gate import (
     _CONTROL_CHAR_RE,
     DROP_CONSENSUS_CALLS,
@@ -55,8 +64,6 @@ CHECKPOINT_EXTRA_KEY = "partner_checkpoint_path"
 
 WIDGET_FIELD = "source_widget"
 CHANNEL_FIELD = "snType column"
-TEXT_FIELD = "Conversation Stream"
-ACCOUNT_FIELDS = ("User Name", "Author Screen Name", "Sender Screen Name")
 BIO_FIELD = "Sender Bio"
 MEDIA_FIELD = "Media URL"
 
@@ -160,19 +167,6 @@ def find_samsung_terms(text: str, config: PartnerConfig) -> list[str]:
     return list(found.values())
 
 
-def _cell_text(value: Any) -> str:
-    return "" if value is None else str(value)
-
-
-def row_scan_text(row: RawRow) -> str:
-    """키워드를 찾을 텍스트: 본문 + 계정명."""
-
-    parts = [_cell_text(row.values.get(TEXT_FIELD))]
-    parts.extend(_cell_text(row.values.get(f)) for f in ACCOUNT_FIELDS)
-
-    return "\n".join(p for p in parts if p)
-
-
 def _meaningful_chars(text: str) -> int:
     """URL과 공백을 뺀 글자 수."""
 
@@ -180,7 +174,7 @@ def _meaningful_chars(text: str) -> int:
 
 
 def llm_allowed(row: RawRow, config: PartnerConfig) -> bool:
-    channel = _cell_text(row.values.get(CHANNEL_FIELD)).strip().upper()
+    channel = cell_text(row.values.get(CHANNEL_FIELD)).strip().upper()
 
     return channel in config.llm_drop_channels
 
@@ -189,7 +183,7 @@ def is_target(row: RawRow, config: PartnerConfig) -> bool:
     if row.sheet != RAW_SHEET_ORIGINAL:
         return False
 
-    return _cell_text(row.values.get(WIDGET_FIELD)).strip().startswith(
+    return cell_text(row.values.get(WIDGET_FIELD)).strip().startswith(
         config.widgets
     )
 
@@ -553,7 +547,7 @@ def run_partner_gate(
     for row in targets:
         row_hits = find_samsung_terms(row_scan_text(row), config)
         hits[row.key] = row_hits
-        body = _cell_text(row.values.get(TEXT_FIELD))
+        body = cell_text(row.values.get(TEXT_FIELD))
 
         if (
             not row_hits
@@ -564,13 +558,13 @@ def run_partner_gate(
                 PartnerQuery(
                     key=row.key,
                     text=body,
-                    account=_cell_text(
+                    account=cell_text(
                         row.values.get("Sender Screen Name")
                         or row.values.get("User Name")
                     ),
-                    bio=_cell_text(row.values.get(BIO_FIELD)),
+                    bio=cell_text(row.values.get(BIO_FIELD)),
                     has_media=bool(
-                        _cell_text(row.values.get(MEDIA_FIELD)).strip()
+                        cell_text(row.values.get(MEDIA_FIELD)).strip()
                     ),
                 )
             )
@@ -586,7 +580,7 @@ def run_partner_gate(
     outcomes: dict[str, GateOutcome] = {}
 
     for row in targets:
-        body = _cell_text(row.values.get(TEXT_FIELD))
+        body = cell_text(row.values.get(TEXT_FIELD))
 
         if (
             not hits[row.key]

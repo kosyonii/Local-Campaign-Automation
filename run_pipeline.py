@@ -9,7 +9,9 @@ import subprocess
 import sys
 from typing import Callable, Literal
 
-from pipeline_run_paths import (
+from pipeline_management.pipeline_run_paths import (
+    PIPELINE_MODULES,
+    pipeline_script_path,
     PipelineRunPaths,
     find_numbered_run_directories,
     prepare_pipeline_run_paths,
@@ -27,11 +29,12 @@ BUZZ_VOLUME_COMPLETED_DIR = (
     BUZZ_VOLUME_ROOT / "completed"
 )
 
-# 누락건은 기존 운영 방식 그대로 프로젝트 루트의 `누락/` 서브 파이프라인을 사용한다.
-# Streamlit은 이 폴더로 직접 이동하는 대신 subprocess의 cwd를 MISSING_ROOT로 지정한다.
+# Keep the existing artifact location for missing cases.
 MISSING_ROOT = PROJECT_ROOT / "누락"
-MISSING_RUN_PIPELINE = MISSING_ROOT / "run_pipeline.py"
-MISSING_PAYLOAD = PROJECT_ROOT / "payload" / "payload_6_1_누락건.json"
+MISSING_PACKAGE = "missing_cases"
+MISSING_CODE_ROOT = PROJECT_ROOT / MISSING_PACKAGE
+MISSING_RUN_PIPELINE = MISSING_CODE_ROOT / "run_pipeline.py"
+MISSING_PAYLOAD = PROJECT_ROOT / "sprinklr_payloads" / "payload_6_1_누락건.json"
 MISSING_OUTPUT_ROOT = MISSING_ROOT / "output_누락"
 MISSING_MEDIA_ROOT = MISSING_ROOT / "media_누락"
 
@@ -44,13 +47,13 @@ MISSING_PIPELINE_MODULES = (
 
 MISSING_REQUIRED_PATHS = (
     MISSING_RUN_PIPELINE,
-    *(MISSING_ROOT / module_name for module_name in MISSING_PIPELINE_MODULES),
+    *(MISSING_CODE_ROOT / module_name for module_name in MISSING_PIPELINE_MODULES),
     MISSING_PAYLOAD,
 )
 
 SPRINKLR_MODULE = "sprinklr_export_excel.py"
 BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
-BUZZ_VOLUME_PAYLOAD = PROJECT_ROOT / "payload" / "buzz_volume_base_payload.json"
+BUZZ_VOLUME_PAYLOAD = PROJECT_ROOT / "sprinklr_payloads" / "buzz_volume_base_payload.json"
 BUZZ_VOLUME_DAILY_START_DATE = date(2026, 7, 1)
 
 FOLLOW_UP_MODULES = (
@@ -420,9 +423,7 @@ def run_module(
     log_callback을 이용해 실시간 로그 영역에 표시할 수 있다.
     """
 
-    module_path = (
-        PROJECT_ROOT / module_name
-    )
+    module_path = pipeline_script_path(PROJECT_ROOT, module_name)
 
     if not module_path.exists():
         raise FileNotFoundError(
@@ -485,9 +486,10 @@ def run_module(
         log_callback=log_callback,
     )
 
+    module = PIPELINE_MODULES.get(module_name)
     command = [
         sys.executable,
-        str(module_path),
+        *(["-m", module] if module else [str(module_path)]),
         *(module_arguments or []),
     ]
 
@@ -1346,7 +1348,7 @@ def validate_buzz_volume_input(
         )
     )
 
-    module_path = PROJECT_ROOT / BUZZ_VOLUME_MODULE
+    module_path = pipeline_script_path(PROJECT_ROOT, BUZZ_VOLUME_MODULE)
     checks.append(
         ModuleDependencyCheck(
             name="buzz_volume_adaptor.py",
@@ -1507,7 +1509,6 @@ def run_buzz_volume(
             "의도적인 재실행이면 overwrite_existing_result=True를 사용하세요."
         )
 
-    module_path = PROJECT_ROOT / BUZZ_VOLUME_MODULE
 
     _emit_log(
         log_callback=log_callback,
@@ -1559,7 +1560,8 @@ def run_buzz_volume(
     process = subprocess.Popen(
         [
             sys.executable,
-            str(module_path),
+            "-m",
+            PIPELINE_MODULES[BUZZ_VOLUME_MODULE],
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -2020,14 +2022,15 @@ def run_missing_cases_pipeline(
     process = subprocess.Popen(
         [
             sys.executable,
-            str(MISSING_RUN_PIPELINE),
+            "-m",
+            f"{MISSING_PACKAGE}.run_pipeline",
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
-        cwd=MISSING_ROOT,
+        cwd=PROJECT_ROOT,
         env=environment,
     )
 

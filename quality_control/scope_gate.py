@@ -29,14 +29,23 @@ from typing import Any, Callable
 
 import yaml
 
-from checkpoint_utils import (
+from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
     checkpoint_json_path,
     load_checkpoint_json,
     source_fingerprint,
 )
 
-from .schema import RAW_SHEET_SUBSIDIARY, GateContext, GateOutcome, RawRow, Verdict
+from .schema import (
+    RAW_SHEET_SUBSIDIARY,
+    TEXT_FIELD,
+    GateContext,
+    GateOutcome,
+    RawRow,
+    Verdict,
+    cell_text,
+    row_scan_text,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_SCOPE_CONFIG_PATH = BASE_DIR / "config" / "product_scope.yaml"
@@ -44,9 +53,7 @@ DEFAULT_SYSTEM_PROMPT_PATH = BASE_DIR / "prompts" / "qc_scope_system_prompt.txt"
 
 CHECKPOINT_TAG = "qc_scope"
 
-TEXT_FIELD = "Conversation Stream"
 # URL은 스캔하지 않는다(예: instagram.com/tv/ 경로가 TV로 오탐).
-ACCOUNT_FIELDS = ("User Name", "Author Screen Name", "Sender Screen Name")
 BIO_FIELD = "Sender Bio"
 
 RULE_NONMOBILE_DROP = "SCOPE_NONMOBILE_ONLY"
@@ -229,19 +236,6 @@ def scan_text(text: str, dictionary: ScopeDictionary) -> ScopeScan:
         strong=dictionary.mobile_strong.find(normalized),
         weak=dictionary.mobile_weak.find(normalized),
     )
-
-
-def _cell_text(value: Any) -> str:
-    return "" if value is None else str(value)
-
-
-def row_scan_text(row: RawRow) -> str:
-    """키워드를 찾을 텍스트: 본문 + 계정명."""
-
-    parts = [_cell_text(row.values.get(TEXT_FIELD))]
-    parts.extend(_cell_text(row.values.get(f)) for f in ACCOUNT_FIELDS)
-
-    return "\n".join(p for p in parts if p)
 
 
 # ---------------------------------------------------------------------------
@@ -730,8 +724,8 @@ def run_scope_gate(
             queries.append(
                 ScopeQuery(
                     key=row.key,
-                    text=_cell_text(row.values.get(TEXT_FIELD)),
-                    bio=_cell_text(row.values.get(BIO_FIELD)),
+                    text=cell_text(row.values.get(TEXT_FIELD)),
+                    bio=cell_text(row.values.get(BIO_FIELD)),
                     matched=scan.nonmobile,
                 )
             )

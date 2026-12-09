@@ -363,7 +363,7 @@ Query_A OR Query_B OR Query_C
 연결한 Query를 프로젝트 루트의 다음 payload 파일에 반영합니다.
 
 ```text
-payload\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_누락건.json
 ```
 
 해당 JSON 파일의 `filters` 내부에서 누락건 조회에 사용하는 Query 필터의 `values` 값을 위에서 연결한 Query로 업데이트합니다.
@@ -375,7 +375,7 @@ payload\payload_6_1_누락건.json
     ↓
 Query들을 OR로 연결
     ↓
-payload\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_누락건.json
     ↓
 filters의 values 값을 연결된 Query로 업데이트
 ```
@@ -424,7 +424,7 @@ uv run python run_pipeline.py
         ↓
 [2] 대상 Query들을 OR로 연결
         ↓
-[3] payload\payload_6_1_누락건.json
+[3] sprinklr_payloads\payload_6_1_누락건.json
     filters의 values 업데이트
         ↓
 [4] 프로젝트 루트에서 cd "누락"
@@ -484,15 +484,20 @@ Python 3.11 이상
 ```text
 Local_Campaign_Automation
 │
-├─ pipeline_run_paths.py           # 날짜·실행 차수별 공통 경로 관리
-├─ run_pipeline.py                 # 1~4단계 전체 파이프라인 실행
-├─ sprinklr_export_excel.py
-├─ raw_to_processed.py
-├─ media_extractor.py
-├─ llm_analysis_pipeline.py
-├─ buzz_volume_adaptor.py          # 통합·정제 파일의 Buzz Volume 별도 적재
-│
-├─ payload/
+├─ pipeline_management/  # Pipeline service, run paths, checkpoints, rate limiter
+├─ data_collection/      # Sprinklr, comments, reaction URLs, media
+├─ data_processing/      # Raw data processing, transformation, LLM analysis
+├─ buzz_volume/
+├─ bigquery_upload/
+├─ missing_cases/        # Missing-case modules and response samples
+├─ quality_control/
+├─ tests/
+├─ logs/
+├─ streamlit_app.py
+├─ run_pipeline.py
+├─ pipeline_run_paths.py
+├─ pipeline_service.py
+├─ sprinklr_payloads/
 │  └─ buzz_volume_base_payload.json
 |  └─ payload_{}.json              # 필요한 sprinklr dashboard widget에서 다운로드한 payload 
 │

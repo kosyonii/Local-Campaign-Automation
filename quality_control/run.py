@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable
 
-from checkpoint_utils import remove_checkpoint
+from pipeline_management.checkpoint_utils import remove_checkpoint
 
 from .schema import (
     GateContext,

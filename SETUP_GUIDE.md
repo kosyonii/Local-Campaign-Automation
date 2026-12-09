@@ -63,7 +63,7 @@ git checkout -b seoyeon-main seoyeon/main
 
 이후 업데이트는 이 브랜치(`seoyeon-main`)에서 `git pull`만 하면 됩니다.
 
-> **주의:** `git status`에 수정된 파일이 보이면(특히 `payload\*.json`) `git checkout`이 막힐 수 있습니다. 직접 수정한 내용이 필요 없다면 `git stash`로 잠시 치워 두고, 필요한 수정이었다면 담당자에게 먼저 문의하세요.
+> **주의:** `git status`에 수정된 파일이 보이면(특히 `sprinklr_payloads\*.json`) `git checkout`이 막힐 수 있습니다. 직접 수정한 내용이 필요 없다면 `git stash`로 잠시 치워 두고, 필요한 수정이었다면 담당자에게 먼저 문의하세요.
 > 기존 레포의 `main` 브랜치는 그대로 두므로 언제든 `git checkout main`으로 돌아갈 수 있습니다.
 
 ### 2-2. 가상환경 만들고 패키지 설치
@@ -241,7 +241,7 @@ uv sync
 
 pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을 때만 `python -m pip install -r requirements.txt`를 다시 실행합니다.
 
-`git pull`이 "local changes would be overwritten"으로 막히면, 직접 수정한 파일이 있다는 뜻입니다. 특히 `payload\*.json`은 git이 추적하므로 임의로 수정하지 않습니다. 수정했다면 담당자에게 문의하세요.
+`git pull`이 "local changes would be overwritten"으로 막히면, 직접 수정한 파일이 있다는 뜻입니다. 특히 `sprinklr_payloads\*.json`은 git이 추적하므로 임의로 수정하지 않습니다. 수정했다면 담당자에게 문의하세요.
 
 ---
 
