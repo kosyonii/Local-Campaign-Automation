@@ -31,6 +31,7 @@ import atexit
 import base64
 import html
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -104,7 +105,7 @@ PAGE_TIMEOUT_MS = 45_000
 # 로그인 순간에는 Playwright 제어를 완전히 해제하여 Google SSO도 사용할 수 있게 한다.
 # 사용자가 로그인을 완료한 뒤 일반 Edge 창을 닫으면 같은 browser profile을
 # 다시 Playwright headless Edge로 열어 자동 처리를 계속한다.
-INTERACTIVE_LOGIN = True
+INTERACTIVE_LOGIN = os.getenv("CAMPAIGN_NONINTERACTIVE") != "1"
 INTERACTIVE_LOGIN_TIMEOUT_SECONDS = 600.0
 
 # Browser automation의 기본 headless 설정.
@@ -118,13 +119,13 @@ BROWSER_HEADLESS = True
 # 일반 Microsoft Edge를 직접 실행하여 최초/재로그인을 진행한다.
 # 또한 headless navigation/runtime 자체가 실패하는 경우에는
 # 해당 게시물에 한해 visible Edge fallback을 허용한다.
-X_BROWSER_CHANNEL = "msedge"
+X_BROWSER_CHANNEL = "msedge" if INTERACTIVE_LOGIN else None
 X_HEADLESS = True
-X_VISIBLE_FALLBACK = True
+X_VISIBLE_FALLBACK = INTERACTIVE_LOGIN
 
 # Facebook도 Playwright가 설치한 Chromium이 아니라
 # Windows에 설치된 Microsoft Edge를 사용한다.
-FB_BROWSER_CHANNEL = "msedge"
+FB_BROWSER_CHANNEL = "msedge" if INTERACTIVE_LOGIN else None
 
 # 댓글별 상세 로그(self-comment 제외, 개별 실패 URL 등)는 출력하지 않는다.
 # 전체 작업 종료 시 CommentExtractorSession.close()에서 요약만 출력한다.

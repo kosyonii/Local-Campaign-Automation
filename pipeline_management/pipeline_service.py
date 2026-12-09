@@ -1949,7 +1949,7 @@ def normalize_missing_query(
 
 
 def read_missing_payload_query() -> str:
-    """현재 payload_6_1_누락건.json에 저장된 QUERY 값을 읽는다."""
+    """현재 payload_6_1_missing_cases.json에 저장된 QUERY 값을 읽는다."""
 
     payload = _load_missing_payload()
     query_filter = _find_missing_query_filter(
@@ -2063,7 +2063,7 @@ def validate_missing_cases_environment() -> tuple[
     ModuleDependencyCheck,
     ...,
 ]:
-    """기존 `누락/` 파이프라인을 UI에서 실행하기 위한 필수 파일을 검증한다."""
+    """`missing_cases/` 파이프라인을 UI에서 실행하기 위한 필수 파일을 검증한다."""
 
     checks: list[ModuleDependencyCheck] = []
 
@@ -2137,12 +2137,12 @@ def run_missing_cases_pipeline(
     기존 수동 누락건 운영을 그대로 Web UI에서 실행한다.
 
     기존 수동 절차:
-        1. payload_6_1_누락건.json의 QUERY values 수정
-        2. cd 누락
-        3. python run_pipeline.py
+        1. payload_6_1_missing_cases.json의 QUERY values 수정
+        2. 프로젝트 루트로 이동
+        3. python -m missing_cases.run_pipeline
         4. 시작/종료 datetime 입력
 
-    이 함수는 위 네 단계를 자동화하되 `누락/` 내부의 기존
+    이 함수는 위 네 단계를 자동화하되 `missing_cases/` 내부의 기존
     run_pipeline.py와 1~4 처리 모듈 자체는 수정하지 않는다.
     """
 
@@ -2203,7 +2203,7 @@ def run_missing_cases_pipeline(
         log_callback=log_callback,
     )
     _emit_log(
-        "기존 운영과 동일하게 `누락/` 폴더의 run_pipeline.py를 실행합니다.",
+        "기존 운영과 동일하게 `missing_cases/` 패키지의 run_pipeline.py를 실행합니다.",
         log_callback=log_callback,
     )
     _emit_log(

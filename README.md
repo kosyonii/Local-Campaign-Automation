@@ -17,7 +17,7 @@
 |---|---|---|
 | GitHub 레포 접근 권한 | 코드 다운로드 | 레포 담당자 |
 | Sprinklr API Key, Access Token | 1단계 데이터 추출 | 레포 담당자 |
-| Google Cloud 계정 + 프로젝트(`slcc-buzz-agent-dev`) 접근 권한 | 4단계 Gemini 분석 | 레포 담당자 |
+| Gemini Developer API 키 | 4단계 Gemini 분석 | 레포 담당자 |
 | (선택) Instagram `cookies.txt` | IG 미디어 다운로드 성공률 향상 | 2-6단계 참고 |
 
 ---
@@ -29,7 +29,6 @@
 | Git | 최신 | `git --version` |
 | Python | **3.14 이상** (`pyproject.toml` 기준) | `python --version` |
 | Microsoft Edge | 최신 (Windows 기본 포함, X·Facebook·TikTok 로그인/수집에 사용) | 시작 메뉴에서 확인 |
-| Google Cloud CLI | 최신 (Gemini 인증용) | `gcloud --version` |
 | VS Code | 선택 | |
 | uv | 선택, 권장 (패키지 설치가 빠르고 버전이 고정됨) | `uv --version` |
 
@@ -100,21 +99,13 @@ SPRINKLR_API_KEY=여기에_키
 SPRINKLR_ACCESS_TOKEN=여기에_토큰
 ```
 
-선택 설정(기본값이 있어서 보통은 필요 없음): `GOOGLE_CLOUD_PROJECT`(기본 `slcc-buzz-agent-dev`), `GEMINI_MODEL`, `GEMINI_MAX_WORKERS`(기본 10).
+선택 설정(기본값이 있어서 보통은 필요 없음): `GEMINI_MODEL`, `GEMINI_MAX_WORKERS`(기본 10).
 
 `.env`는 `.gitignore`에 들어 있어서 git에 올라가지 않습니다.
 
-#### 2-4. Google Cloud 로그인 (Gemini 인증)
+#### 2-4. Gemini API 키 설정
 
-```powershell
-gcloud auth login
-gcloud config set project slcc-buzz-agent-dev
-gcloud auth application-default login
-```
-
-브라우저가 열리면 회사 Google 계정으로 로그인합니다. `Reauthentication failed`, `DefaultCredentialsError`가 나오면 위 로그인을 다시 수행합니다. 이 인증은 만료되므로 **매일 첫 실행 전에 `gcloud auth application-default login`을 다시 하는 것을 권장합니다.**
-
-`gcloud.ps1을 로드할 수 없습니다` 오류가 나오면 이 문서 6.4절의 `gcloud.cmd` 직접 실행 방법을 사용합니다.
+`.env.example`을 참고해 프로젝트 루트 `.env`에 `GEMINI_API_KEY`를 설정합니다. Google AI Studio의 Gemini Developer API 키를 사용합니다.
 
 #### 2-5. 소셜 채널 로그인 (최초 1회)
 
@@ -255,7 +246,7 @@ pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을
 | `requires-python >=3.14` 오류 | `python --version`이 3.14 이상인지 확인 |
 | `.ps1` 실행 정책 오류 | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | Sprinklr 401/403 | `.env`의 키와 토큰 값, 만료 여부를 담당자에게 확인 |
-| `DefaultCredentialsError`, `Reauthentication failed` | `gcloud auth login`과 `gcloud auth application-default login` 재실행 |
+| Gemini 401/403 | `GEMINI_API_KEY` 값과 해당 키의 API 사용 권한을 확인 |
 | X/FB 수집이 계속 실패 | 열린 Edge에서 로그인 후 창을 닫았는지 확인. 같은 프로필의 Edge가 이미 열려 있으면 먼저 닫기 |
 | IG 미디어 다운로드 실패가 많음 | `.instagram_cookies.txt` 유효 여부 확인 |
 | 메모리 부족으로 프로세스가 종료됨 | Edge, VS Code 등을 정리하고 5장의 방법으로 이어서 실행 |
@@ -395,7 +386,7 @@ Buzz Volume 모듈은 1~4단계가 완료된 직후 자동 실행되지 않습�
 
 ### 3.1 전체 파이프라인 실행 — 기본 권장 방식
 
-> **주의:** 현재 `run_pipeline.py`는 단독 실행 파일이 아니라 Streamlit 화면이 불러 쓰는 모듈입니다. `python run_pipeline.py`로는 아무것도 실행되지 않습니다. 아래 Streamlit 화면으로 실행합니다. (`누락` 폴더 안의 `run_pipeline.py`는 별도로 단독 실행됩니다. 3.3 및 누락건 절 참고)
+> **주의:** 현재 `run_pipeline.py`는 단독 실행 파일이 아니라 Streamlit 화면이 불러 쓰는 모듈입니다. `python run_pipeline.py`로는 아무것도 실행되지 않습니다. 아래 Streamlit 화면으로 실행합니다. (누락건은 3.4절의 패키지 실행 명령을 사용합니다.)
 
 프로젝트 루트에서 다음 명령어로 Streamlit 화면을 띄웁니다.
 
@@ -613,7 +604,7 @@ output\Buzz_Volume\completed\\
 
 ### 3.4 누락건 별도 처리
 
-기존 1~4단계 파이프라인 실행 이후 누락된 캠페인 건을 별도로 처리해야 하는 경우, 프로젝트 루트의 `누락` 폴더에 구성된 별도 파이프라인을 실행합니다.
+기존 1~4단계 파이프라인 실행 이후 누락된 캠페인 건을 별도로 처리해야 하는 경우, `missing_cases` 패키지의 별도 파이프라인을 실행합니다.
 
 누락건은 다음 순서로 처리합니다.
 
@@ -630,7 +621,7 @@ Query_A OR Query_B OR Query_C
 연결한 Query를 프로젝트 루트의 다음 payload 파일에 반영합니다.
 
 ```text
-sprinklr_payloads\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_missing_cases.json
 ```
 
 해당 JSON 파일의 `filters` 내부에서 누락건 조회에 사용하는 Query 필터의 `values` 값을 위에서 연결한 Query로 업데이트합니다.
@@ -642,46 +633,23 @@ sprinklr_payloads\payload_6_1_누락건.json
     ↓
 Query들을 OR로 연결
     ↓
-sprinklr_payloads\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_missing_cases.json
     ↓
 filters의 values 값을 연결된 Query로 업데이트
 ```
 
-누락건 실행 전에는 반드시 `payload_6_1_누락건.json`에 이번 실행 대상 Query가 정확히 반영되었는지 확인합니다.
+누락건 실행 전에는 반드시 `payload_6_1_missing_cases.json`에 이번 실행 대상 Query가 정확히 반영되었는지 확인합니다.
 
-#### Step 2. 터미널에서 누락 폴더로 이동
-
-PowerShell의 현재 위치가 프로젝트 루트인 상태에서 다음 명령어를 실행합니다.
+#### Step 2. 프로젝트 루트에서 누락 파이프라인 실행
 
 ```powershell
-cd "누락"
+python -m missing_cases.run_pipeline
 ```
 
-이동 후 현재 위치를 확인합니다.
+`uv`를 사용하는 경우
 
 ```powershell
-pwd
-```
-
-현재 경로가 프로젝트 루트 하위의 `누락` 폴더인지 확인합니다.
-
-```text
-Local_Campaign_Automation
-└─ 누락
-```
-
-#### Step 3. 누락 파이프라인 실행
-
-터미널에서 `누락` 폴더로 이동한 것이 확인되면 해당 폴더 안의 `run_pipeline.py`를 실행합니다.
-
-```powershell
-python run_pipeline.py
-```
-
-`uv`를 사용하는 경우:
-
-```powershell
-uv run python run_pipeline.py
+uv run python -m missing_cases.run_pipeline
 ```
 
 누락건 처리 순서를 요약하면 다음과 같습니다.
@@ -691,15 +659,20 @@ uv run python run_pipeline.py
         ↓
 [2] 대상 Query들을 OR로 연결
         ↓
-[3] sprinklr_payloads\payload_6_1_누락건.json
+[3] sprinklr_payloads\payload_6_1_missing_cases.json
     filters의 values 업데이트
         ↓
-[4] 프로젝트 루트에서 cd "누락"
-        ↓
-[5] 누락 폴더에서 run_pipeline.py 실행
+[4] 프로젝트 루트에서 python -m missing_cases.run_pipeline 실행
 ```
 
-누락건 파이프라인은 일반 실행용 `run_pipeline.py`가 아니라 `누락` 폴더 내부의 `run_pipeline.py`를 실행해야 합니다.
+### 3.5 클라우드 주간 배치
+
+로컬 수동 실행은 Streamlit을 사용합니다. 클라우드에서는 `Dockerfile.cloud`를 빌드해 `python -m pipeline_management.weekly_batch`를 실행합니다. 이미지에는 배치 의존성을 설치하고 Streamlit은 제외합니다.
+
+- 기본 조회 기간은 한국시간 기준 지난주 월요일 00:00:00부터 일요일 23:59:59까지입니다. 수동 실행에서 `--start`와 `--end`를 함께 지정할 수 있습니다.
+- 예약은 Cloud Scheduler에서 월요일 01:00 KST(`0 1 * * 1`, `Asia/Seoul`)로 설정합니다. GCS 저장 후 Slack DM으로 발송합니다.
+- `.env.example`의 환경변수를 Cloud Run Job에 설정합니다. `run_status`의 실행 상태 시트에 단계별 결과, 수집·분석 요약, 확인 사항을 모아 기록합니다. 생성 실패 시에도 상태 Excel을 저장하고 Slack으로 발송합니다. Cloud Run 자체의 실행 실패는 별도 모니터링에서 확인합니다.
+- Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
 
 ## 4. 시스템 요구사항
 
@@ -908,75 +881,9 @@ gallery-dl
 
 Python 기본 라이브러리인 `pathlib`, `datetime`, `json`, `subprocess`, `sys`, `re`, `os` 등은 `requirements.txt`에 작성하지 않습니다.
 
-### 6.4 Google Cloud 인증
+### 6.4 Gemini API 키
 
-Google Cloud 인증은 다음 두 종류로 구분합니다.
-
-#### 최초 계정 로그인 또는 계정 인증 만료 시
-
-```powershell
-gcloud auth login
-```
-
-현재 로그인된 계정 확인:
-
-```powershell
-gcloud auth list
-```
-
-현재 설정된 Google Cloud 프로젝트 확인:
-
-```powershell
-gcloud config get-value project
-```
-
-예상 출력:
-
-```text
-slcc-buzz-agent-dev
-```
-
-필요한 경우 프로젝트를 설정합니다.
-
-```powershell
-gcloud config set project slcc-buzz-agent-dev
-```
-
-#### PowerShell에서 `gcloud.ps1` 실행 오류가 발생하는 경우
-
-다음과 같은 오류가 발생할 수 있습니다.
-
-```text
-이 시스템에서 스크립트를 실행할 수 없으므로 gcloud.ps1 파일을 로드할 수 없습니다.
-```
-
-이 경우 `gcloud.cmd`를 직접 실행합니다.
-
-계정 로그인:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth login
-```
-
-매일 Application Default Credentials 갱신:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth application-default login
-```
-
-로그인 상태 확인:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth list
-```
-
-다음 오류가 발생하면 계정 로그인과 Application Default Credentials 인증을 모두 다시 수행합니다.
-
-```text
-Reauthentication failed
-cannot prompt during non-interactive execution
-DefaultCredentialsError
-```
+일반 실행과 누락건 LLM 분석은 `GEMINI_API_KEY`로 인증합니다. 배포 시에는 같은 이름으로 Secret Manager 값을 주입합니다. 버킷 접근에는 Cloud Run Job의 서비스 계정 권한을 사용합니다.
 
 ---
 
@@ -1071,7 +978,7 @@ JSON Schema 가 제외되지 않도록 `*.json` 전체를 `.gitignore`에 등록
 * 실행 대상 날짜가 올바른지 확인
 * 입력 Excel 파일이 지정된 경로에 존재하는지 확인
 * Prompt, JSON Schema 및 `config.yaml` 파일이 존재하는지 확인
-* Google Cloud 계정과 프로젝트가 올바른지 확인
+* Gemini API 키가 설정돼 있는지 확인
 * 기존 결과 파일이 있는 경우 덮어쓰기 여부 확인
 
 ---
@@ -1580,13 +1487,7 @@ Facebook 게시물 → Facebook 팔로워
 
 #### 실행 전 인증
 
-매일 실행 전에 다음 명령을 수행합니다.
-
-```powershell
-gcloud auth application-default login
-```
-
-계정 로그인, 프로젝트 설정, 인증 만료 및 PowerShell 오류 대응은 **6.4절 Google Cloud 인증**을 참고합니다.
+`.env`의 `GEMINI_API_KEY`를 확인합니다. 설정 방법은 6.4절을 참고합니다.
 
 #### 개별 실행 명령어 — 4단계 오류 복구용
 
@@ -1754,13 +1655,9 @@ cd "C:\Users\사용자명\Desktop\Local_Campaign_Automation"
 .\.venv\Scripts\Activate.ps1
 ```
 
-### Step 2. Application Default Credentials 갱신
+### Step 2. Gemini API 키 확인
 
-```powershell
-gcloud auth application-default login
-```
-
-계정 인증이 만료된 경우에는 `gcloud auth login`도 수행합니다.
+`.env`의 `GEMINI_API_KEY`가 설정돼 있는지 확인합니다.
 
 ### Step 3. 전체 파이프라인 1~4단계 실행
 
@@ -1932,47 +1829,9 @@ FileNotFoundError
 & "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth login
 ```
 
-### 12.7 Google Cloud 인증 오류
+### 12.7 Gemini API 인증 오류
 
-예시 오류:
-
-```text
-Reauthentication failed
-cannot prompt during non-interactive execution
-```
-
-계정 로그인과 Application Default Credentials 인증을 다시 수행합니다.
-
-```powershell
-gcloud auth login
-gcloud auth application-default login
-```
-
-계정을 확인합니다.
-
-```powershell
-gcloud auth list
-```
-
-필요한 계정을 활성화합니다.
-
-```powershell
-gcloud config set account 계정이메일
-```
-
-### 12.8 Google Cloud 프로젝트 오류
-
-현재 프로젝트 확인:
-
-```powershell
-gcloud config get-value project
-```
-
-프로젝트 설정:
-
-```powershell
-gcloud config set project PROJECT_ID
-```
+`GEMINI_API_KEY` 설정과 키의 Gemini Developer API 접근 권한을 확인합니다. 모델 ID는 `config.yaml`의 `gemini.model`에서 확인합니다.
 
 ### 12.9 미디어 추출 실패
 
@@ -2085,7 +1944,7 @@ python -m data_processing.llm_analysis_pipeline `
 
 ## 14. 비용 및 실행량 주의사항
 
-LLM 분석 단계에서는 Google Cloud 및 Gemini 또는 Vertex AI 사용 비용이 발생할 수 있습니다.
+LLM 분석 단계에서는 Gemini API 사용 비용이 발생할 수 있습니다.
 
 대량 실행 전 다음 절차를 권장합니다.
 

@@ -18,7 +18,7 @@ MISSING_RUN_PIPELINE = MISSING_CODE_ROOT / "run_pipeline.py"
 MISSING_ROOT = PROJECT_ROOT / "누락"
 MISSING_OUTPUT_ROOT = MISSING_ROOT / "output_누락"
 MISSING_MEDIA_ROOT = MISSING_ROOT / "media_누락"
-MISSING_PAYLOAD = PAYLOAD_DIR / "payload_6_1_누락건.json"
+MISSING_PAYLOAD = PAYLOAD_DIR / "payload_6_1_missing_cases.json"
 MISSING_PIPELINE_MODULES = (
     "sprinklr_export_excel.py",
     "raw_to_processed.py",

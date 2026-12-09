@@ -23,6 +23,7 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from dotenv import load_dotenv
 
+from pipeline_management.gemini_client import create_genai_client as create_genai_client
 from pipeline_management.settings import (
     PIPELINE_CONFIG_PATH,
     default_gemini_model,
@@ -171,21 +172,6 @@ TARGET_HEADER_SCAN_MAX_ROWS = 15
 # False이면 formatted Excel에 기존 값이 있는 셀은 보존한다.
 OVERWRITE_EXISTING_TARGET_VALUES = False
 
-GOOGLE_CLOUD_PROJECT = os.getenv(
-    "GOOGLE_CLOUD_PROJECT",
-    "slcc-buzz-agent-dev",
-)
-GOOGLE_CLOUD_LOCATION = os.getenv(
-    "GOOGLE_CLOUD_LOCATION",
-    "global",
-)
-GOOGLE_SERVICE_ACCOUNT_FILE = (
-    os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE")
-    or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-)
-GOOGLE_CLOUD_PLATFORM_SCOPE = (
-    "https://www.googleapis.com/auth/cloud-platform"
-)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or default_gemini_model()
 
 TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.1"))
@@ -2201,103 +2187,6 @@ def build_gemini_contents(
 # =========================================================
 # 7. Gemini Client / API Call
 # =========================================================
-
-
-def load_google_service_account_credentials() -> Any:
-    """Service Account JSON을 직접 읽어 Vertex AI 인증 객체를 생성한다.
-
-    우선순위:
-        1. GOOGLE_SERVICE_ACCOUNT_FILE
-        2. GOOGLE_APPLICATION_CREDENTIALS
-
-    CLI 기반 로그인이나 로컬 ADC 사전 생성에 의존하지 않는다.
-    """
-
-    try:
-        from google.oauth2 import service_account
-    except ImportError as exc:
-        raise ImportError(
-            "google-auth 패키지가 설치되어 있지 않습니다. "
-            "다음 명령으로 설치하세요: uv pip install google-auth"
-        ) from exc
-
-    credentials_path_text = optional_text(
-        GOOGLE_SERVICE_ACCOUNT_FILE
-    )
-
-    if credentials_path_text is None:
-        raise RuntimeError(
-            "Google Service Account JSON 경로가 설정되지 않았습니다.\n"
-            "GOOGLE_SERVICE_ACCOUNT_FILE 또는 "
-            "GOOGLE_APPLICATION_CREDENTIALS 환경변수에 "
-            "Service Account JSON 파일 경로를 설정하세요."
-        )
-
-    expanded_path_text = os.path.expandvars(
-        credentials_path_text
-    )
-    credentials_path = Path(
-        expanded_path_text
-    ).expanduser()
-
-    if not credentials_path.is_absolute():
-        credentials_path = (
-            BASE_DIR / credentials_path
-        ).resolve()
-    else:
-        credentials_path = credentials_path.resolve()
-
-    if not credentials_path.is_file():
-        raise FileNotFoundError(
-            "Google Service Account JSON 파일을 찾을 수 없습니다: "
-            f"{credentials_path}"
-        )
-
-    try:
-        return service_account.Credentials.from_service_account_file(
-            str(credentials_path),
-            scopes=[
-                GOOGLE_CLOUD_PLATFORM_SCOPE,
-            ],
-        )
-    except (OSError, ValueError) as exc:
-        raise RuntimeError(
-            "Google Service Account JSON을 인증 정보로 읽지 못했습니다: "
-            f"{credentials_path}"
-        ) from exc
-
-
-def create_genai_client() -> tuple[Any, Any]:
-    try:
-        from google import genai
-        from google.genai import types
-    except ImportError as exc:
-        raise ImportError(
-            "google-genai 패키지가 설치되어 있지 않습니다. "
-            "다음 명령으로 설치하세요: uv pip install google-genai"
-        ) from exc
-
-    credentials = load_google_service_account_credentials()
-
-    client_kwargs = {
-        "project": GOOGLE_CLOUD_PROJECT,
-        "location": GOOGLE_CLOUD_LOCATION,
-        "credentials": credentials,
-        "http_options": types.HttpOptions(api_version="v1"),
-    }
-
-    try:
-        client = genai.Client(
-            enterprise=True,
-            **client_kwargs,
-        )
-    except (TypeError, ValueError):
-        client = genai.Client(
-            vertexai=True,
-            **client_kwargs,
-        )
-
-    return client, types
 
 
 def is_retryable_api_error(exc: Exception) -> bool:
@@ -4713,22 +4602,6 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--project",
-        type=str,
-        help=(
-            "Google Cloud 프로젝트 ID. 미지정 시 GOOGLE_CLOUD_PROJECT "
-            "환경변수 또는 코드 기본값 사용"
-        ),
-    )
-    parser.add_argument(
-        "--location",
-        type=str,
-        help=(
-            "Vertex AI location. 미지정 시 GOOGLE_CLOUD_LOCATION 환경변수 "
-            "또는 기본값 global 사용"
-        ),
-    )
-    parser.add_argument(
         "--max-rows",
         type=int,
         help="실제 API 호출 최대 행 수. 샘플 테스트에 사용",
@@ -5059,16 +4932,12 @@ def cleanup_temporary_results(
 
 
 def main() -> None:
-    global GEMINI_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION
+    global GEMINI_MODEL
 
     args = parse_args()
 
     if args.model:
         GEMINI_MODEL = args.model.strip()
-    if args.project:
-        GOOGLE_CLOUD_PROJECT = args.project.strip()
-    if args.location:
-        GOOGLE_CLOUD_LOCATION = args.location.strip()
 
     if args.max_rows is not None and args.max_rows < 1:
         raise ValueError(
@@ -5185,14 +5054,7 @@ def main() -> None:
         f"사용자 프롬프트: "
         f"{prompt_bundle.user_prompt_path}"
     )
-    print(
-        f"Google Cloud 프로젝트: "
-        f"{GOOGLE_CLOUD_PROJECT}"
-    )
-    print(
-        f"Vertex AI location: "
-        f"{GOOGLE_CLOUD_LOCATION}"
-    )
+    print("인증: Gemini API key")
     print(
         f"모델: "
         f"{GEMINI_MODEL}"

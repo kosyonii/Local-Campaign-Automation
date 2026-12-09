@@ -99,11 +99,11 @@ WIDGET_CONFIGS = [
     },
     {
         "widget_name": "2. 전략법인 전수조사 X",
-        "payload_path": PAYLOAD_DIR / "payload_2_1_전략법인_X.json",
+        "payload_path": PAYLOAD_DIR / "payload_2_1_strategic_subsidiary_x.json",
     },
     {
         "widget_name": "2. 전략법인 전수조사 IG",
-        "payload_path": PAYLOAD_DIR / "payload_2_2_전략법인_IG.json",
+        "payload_path": PAYLOAD_DIR / "payload_2_2_strategic_subsidiary_ig.json",
     },
     {
         "widget_name": "3. Partner X",
