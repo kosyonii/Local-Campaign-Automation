@@ -1,6 +1,6 @@
-# QC Gate — 파트너 위젯 당사(Samsung 전체) 무관 게시물 (태스크 1, 1차)
+# Flagging Gate — 파트너 위젯 당사(Samsung 전체) 무관 게시물 (태스크 1, 1차)
 #
-# 매칭 규칙 (quality_control/partner_gate.py)
+# 매칭 규칙 (flagging/partner_gate.py)
 #   - NFKC 정규화 후 대소문자 무시
 #   - "re:" 접두어: 정규식을 그대로 사용(경계 없음 = 부분 문자열). 붙여 쓴 해시태그
 #     (#GalaxyZFold8, #SamsungTV)와 한국어 조사(삼성전자가)를 잡기 위해 핵심 브랜드는 이 방식을 쓴다.

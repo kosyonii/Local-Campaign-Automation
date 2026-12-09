@@ -1,7 +1,7 @@
-"""Raw Excel 읽기와 QC 시트(QC_Full / QC_Clean / QC_Dropped) 쓰기.
+"""Raw Excel 읽기와 Flagging 시트(Flag_Full / Flag_Clean / Flag_Dropped) 쓰기.
 
 - 원본 파일은 건드리지 않고 별도 파일로 저장한다. 원본 시트는 그대로 보존된다.
-- 이미 QC 시트가 있는 파일을 다시 처리하면 QC 시트만 새로 만든다(재실행 멱등).
+- 이미 Flagging 시트가 있는 파일을 다시 처리하면 Flagging 시트만 새로 만든다(재실행 멱등).
 - 원본에 이미지/차트가 있는 formatted 파일은 openpyxl이 보존하지 못할 수 있다.
   이 도구의 입력은 1단계 직후의 raw 파일이다.
 """
@@ -17,14 +17,14 @@ from openpyxl.utils import get_column_letter
 
 from .schema import (
     KEEP_RECORD,
-    QC_COLUMNS,
-    QC_SHEET_CLEAN,
-    QC_SHEET_DROPPED,
-    QC_SHEET_FULL,
-    QC_SHEETS,
-    QC_TRACE_COLUMNS,
+    FLAG_COLUMNS,
+    FLAG_SHEET_CLEAN,
+    FLAG_SHEET_DROPPED,
+    FLAG_SHEET_FULL,
+    FLAG_SHEETS,
+    FLAG_TRACE_COLUMNS,
     RAW_SHEETS,
-    QCRecord,
+    FlagRecord,
     RawRow,
     Verdict,
 )
@@ -106,7 +106,7 @@ def _write_sheet(
     workbook: Workbook,
     title: str,
     columns: list[str],
-    entries: list[tuple[RawRow, QCRecord]],
+    entries: list[tuple[RawRow, FlagRecord]],
 ) -> None:
     sheet = workbook.create_sheet(title)
     sheet.append(columns)
@@ -115,12 +115,12 @@ def _write_sheet(
         cell.font = Font(bold=True)
         cell.fill = HEADER_FILL
 
-    verdict_col = columns.index("QC_Verdict") + 1
+    verdict_col = columns.index("Flag_Verdict") + 1
 
     for raw, record in entries:
         cells: dict[str, Any] = dict(raw.values)
-        cells["QC_Source_Sheet"] = raw.sheet
-        cells["QC_Source_Row"] = raw.row_number
+        cells["Flag_Source_Sheet"] = raw.sheet
+        cells["Flag_Source_Row"] = raw.row_number
         cells.update(record.as_cells())
 
         sheet.append([cells.get(name) for name in columns])
@@ -139,42 +139,43 @@ def _write_sheet(
         )
 
     for index, name in enumerate(columns, start=1):
-        width = 60 if name in ("QC_Reason", "Conversation Stream") else 18
+        width = 60 if name in ("Flag_Reason", "Conversation Stream") else 18
         sheet.column_dimensions[get_column_letter(index)].width = width
 
-    reason_col = columns.index("QC_Reason") + 1
+    reason_col = columns.index("Flag_Reason") + 1
     for row in sheet.iter_rows(min_row=2, min_col=reason_col, max_col=reason_col):
         for cell in row:
             cell.alignment = Alignment(wrap_text=True, vertical="top")
 
 
-def write_qc_workbook(
+def write_flag_workbook(
     workbook: Workbook,
     output_path: Path,
     rows: list[RawRow],
     raw_columns: list[str],
-    records: dict[str, QCRecord],
+    records: dict[str, FlagRecord],
 ) -> dict[str, int]:
-    """QC 시트 3개를 만들고 output_path에 저장한다. 시트별 행 수를 반환."""
+    """Flagging 시트 3개를 만들고 output_path에 저장한다. 시트별 행 수를 반환."""
 
-    for name in QC_SHEETS:
+    previous_sheet_names = ("QC_Full", "QC_Clean", "QC_Dropped")
+    for name in (*FLAG_SHEETS, *previous_sheet_names):
         if name in workbook.sheetnames:
             del workbook[name]
 
-    columns = [*raw_columns, *QC_TRACE_COLUMNS, *QC_COLUMNS]
+    columns = [*raw_columns, *FLAG_TRACE_COLUMNS, *FLAG_COLUMNS]
     entries = [(r, records.get(r.key, KEEP_RECORD)) for r in rows]
 
     clean = [e for e in entries if e[1].verdict is not Verdict.DROP]
     dropped = [e for e in entries if e[1].verdict is Verdict.DROP]
 
-    _write_sheet(workbook, QC_SHEET_FULL, columns, entries)
-    _write_sheet(workbook, QC_SHEET_CLEAN, columns, clean)
-    _write_sheet(workbook, QC_SHEET_DROPPED, columns, dropped)
+    _write_sheet(workbook, FLAG_SHEET_FULL, columns, entries)
+    _write_sheet(workbook, FLAG_SHEET_CLEAN, columns, clean)
+    _write_sheet(workbook, FLAG_SHEET_DROPPED, columns, dropped)
 
     workbook.save(output_path)
 
     return {
-        QC_SHEET_FULL: len(entries),
-        QC_SHEET_CLEAN: len(clean),
-        QC_SHEET_DROPPED: len(dropped),
+        FLAG_SHEET_FULL: len(entries),
+        FLAG_SHEET_CLEAN: len(clean),
+        FLAG_SHEET_DROPPED: len(dropped),
     }

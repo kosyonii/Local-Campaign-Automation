@@ -1,6 +1,6 @@
 """Gate — 팔로워/구독자 기준 (Conversation Stream, X / IG / YT).
 
-대상: 'Raw Data_원문' 시트 중 config/follower_rule.yaml의 widgets 접두어에 맞는 행.
+대상: 'Raw Data_원문' 시트 중 config/flag_follower_rule.yaml의 widgets 접두어에 맞는 행.
 판정 규칙은 config 머리말과 같다. 값이 0이거나 비었으면 DROP하지 않고 FLAG한다.
 """
 
@@ -16,7 +16,7 @@ import yaml
 from .schema import RAW_SHEET_ORIGINAL, GateContext, GateOutcome, RawRow, Verdict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_FOLLOWER_CONFIG_PATH = BASE_DIR / "config" / "follower_rule.yaml"
+DEFAULT_FOLLOWER_CONFIG_PATH = BASE_DIR / "config" / "flag_follower_rule.yaml"
 
 WIDGET_FIELD = "source_widget"
 CHANNEL_FIELD = "snType column"

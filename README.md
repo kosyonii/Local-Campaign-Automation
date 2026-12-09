@@ -44,7 +44,7 @@ run_pipeline.py
 
 2. **개별 모듈을 다시 실행할 때는 `run_pipeline.py` 로그에 표시된 정확한 Output/Media 폴더를 사용합니다.**
    - 예: `output\260805_2차`
-   - 예: `media\260805_2차`
+   - 예: `media_output\260805_2차`
 
 3. **Buzz Volume 입력 파일은 날짜별 실행 폴더가 아니라 공용 폴더에 넣습니다.**
    - 입력: `output\Buzz_Volume`
@@ -66,7 +66,7 @@ run_pipeline.py
 run_pipeline.py
         │
         ├─ 종료 시각에서 YYMMDD 자동 생성
-        ├─ 실행 차수별 output/media 폴더 확정
+        ├─ 실행 차수별 output/media_output 폴더 확정
         └─ output/Buzz_Volume 및 completed 폴더 생성·확인
         │
         ▼
@@ -170,15 +170,15 @@ python -m streamlit run streamlit_app.py
 ```text
 첫 실행:
 output\260805
-media\260805
+media_output\260805
 
 같은 날짜의 두 번째 실행을 시작한 이후:
 output\260805_1차
-media\260805_1차
+media_output\260805_1차
 
 새 실행:
 output\260805_2차
-media\260805_2차
+media_output\260805_2차
 ```
 
 실제 생성된 경로는 실행 로그의 다음 항목을 기준으로 확인합니다.
@@ -232,7 +232,7 @@ uv run python raw_to_processed.py `
 ```powershell
 python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 `uv` 환경:
@@ -240,7 +240,7 @@ python media_extractor.py `
 ```powershell
 uv run python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
@@ -278,7 +278,7 @@ uv run python llm_analysis_pipeline.py `
 ```powershell
 python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차" `
+  --media-dir "media_output\260805_2차" `
   --overwrite
 ```
 
@@ -490,7 +490,7 @@ Local_Campaign_Automation
 ├─ buzz_volume/
 ├─ bigquery_upload/
 ├─ missing_cases/        # Missing-case modules and response samples
-├─ quality_control/
+├─ flagging/             # Sprinklr 원본 수기 검수 보조
 ├─ tests/
 ├─ logs/
 ├─ streamlit_app.py
@@ -527,7 +527,7 @@ Local_Campaign_Automation
 │        ├─ failed_results/
 │        └─ response_samples/
 │
-├─ media/
+├─ media_output/
 │  ├─ YYMMDD/
 │  │  ├─ Raw Data_원문/
 │  │  └─ Raw Data_전략법인/
@@ -548,7 +548,7 @@ Local_Campaign_Automation
 
 ```text
 output\260805_2차
-media\260805_2차
+media_output\260805_2차
 ```
 
 `output\Buzz_Volume`은 날짜별 실행 차수 폴더가 아닙니다. 1차·2차 등 여러 결과를 합치고 최종 정제한 파일을 사용자가 직접 넣는 공용 작업 폴더입니다.
@@ -764,7 +764,7 @@ __pycache__/
 # Generated outputs
 logs/
 output/
-media/
+media_output/
 
 # Credentials
 service-account*.json
@@ -1057,14 +1057,14 @@ gallery-dl -v "게시물_URL"
 예시:
 
 ```text
-media/
+media_output/
 └─ 260724/
 ```
 
 날짜 폴더 내부에 원본 Sheet 이름을 기준으로 하위 폴더가 생성됩니다.
 
 ```text
-media/
+media_output/
 └─ 260724/
    ├─ Raw Data_원문/
    └─ Raw Data_전략법인/
@@ -1112,7 +1112,7 @@ Output과 Media에 동일한 실행 차수를 명시합니다.
 ```powershell
 python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 `uv` 환경:
@@ -1120,13 +1120,13 @@ python media_extractor.py `
 ```powershell
 uv run python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 #### 출력 결과
 
 ```text
-media/
+media_output/
 └─ YYMMDD 또는 YYMMDD_N차/
    ├─ Raw Data_원문/
    │  ├─ Raw Data_원문_행번호.jpg
@@ -1504,7 +1504,7 @@ uv run streamlit run streamlit_app.py
 ```text
 실행 차수: 2차
 Output 폴더: ...\output\260805_2차
-Media 폴더: ...\media\260805_2차
+Media 폴더: ...\media_output\260805_2차
 ```
 
 ### Step 4. 1~4단계 결과 확인
@@ -1518,7 +1518,7 @@ Media 폴더: ...\media\260805_2차
 ```powershell
 python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 ### Step 5. 여러 차수 결과 통합 및 최종 정제
@@ -1757,7 +1757,7 @@ RuntimeError: 모듈명 실행 실패 (return code: 1)
 ```powershell
 python media_extractor.py `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 3단계가 정상 완료된 뒤 4단계를 실행합니다.

@@ -19,7 +19,7 @@ venv/
 
 # Generated data
 output/
-media/
+media_output/
 
 # IDE / OS
 .vscode/

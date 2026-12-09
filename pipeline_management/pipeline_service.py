@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
@@ -33,6 +32,8 @@ from .pipeline_run_paths import (
     prepare_pipeline_run_paths,
     validate_input_date,
 )
+
+from .timing_csv import append_timing_rows
 
 
 # Buzz Volume은 날짜별/차수별 실행 폴더와 분리된 공용 작업 폴더다.
@@ -574,12 +575,6 @@ def run_module(
     )
 
 
-# (5) 2b/3단계를 동시 실행할 때 두 스레드가 같은 run의
-# module_timings.csv에 거의 동시에 append할 수 있어 추가한 lock.
-# 순차 실행(기존 모든 호출부)에서는 아무 영향이 없다.
-_MODULE_TIMING_CSV_LOCK = threading.Lock()
-
-
 def _record_module_timing(
     *,
     module_name: str,
@@ -589,71 +584,21 @@ def _record_module_timing(
     elapsed_seconds: float,
     return_code: int,
 ) -> None:
-    """
-    모듈(1~4단계)별 소요시간을 같은 실행 차수 output 폴더의
-    module_timings.csv에 한 줄씩 append한다.
-
-    case1/case2처럼 여러 기간을 반복 실행하며 before/after를
-    비교할 때, 실행 차수 폴더별로 총 소요시간을 바로 비교하기 위한
-    용도이다. 이 로깅이 실패해도 파이프라인 실행 자체는
-    막지 않는다.
-    """
-
-    timing_csv_path = (
-        run_paths.output_dir / "module_timings.csv"
-    )
-
     try:
-        timing_csv_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
+        append_timing_rows(
+            run_paths.output_dir,
+            [{
+                "event": "module",
+                "module_name": module_name,
+                "run_label": run_paths.run_label,
+                "started_at_utc": started_at_utc.isoformat(),
+                "finished_at_utc": finished_at_utc.isoformat(),
+                "elapsed_seconds": f"{elapsed_seconds:.3f}",
+                "return_code": return_code,
+            }],
         )
-
-        with _MODULE_TIMING_CSV_LOCK:
-            is_new_file = not timing_csv_path.exists()
-
-            with timing_csv_path.open(
-                "a",
-                newline="",
-                encoding="utf-8-sig",
-            ) as csv_file:
-                writer = csv.DictWriter(
-                    csv_file,
-                    fieldnames=[
-                        "module_name",
-                        "run_label",
-                        "started_at_utc",
-                        "finished_at_utc",
-                        "elapsed_seconds",
-                        "return_code",
-                    ],
-                )
-
-                if is_new_file:
-                    writer.writeheader()
-
-                writer.writerow(
-                    {
-                        "module_name": module_name,
-                        "run_label": run_paths.run_label,
-                        "started_at_utc": (
-                            started_at_utc.isoformat()
-                        ),
-                        "finished_at_utc": (
-                            finished_at_utc.isoformat()
-                        ),
-                        "elapsed_seconds": (
-                            f"{elapsed_seconds:.3f}"
-                        ),
-                        "return_code": return_code,
-                    }
-                )
-
     except Exception as exc:
-        print(
-            "[WARNING] module_timings.csv 기록 실패: "
-            f"{type(exc).__name__}: {exc}"
-        )
+        print(f"[WARNING] Failed to write timings.csv: {type(exc).__name__}: {exc}")
 
 
 def run_local_campaign_pipeline(

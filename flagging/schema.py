@@ -1,4 +1,4 @@
-"""QC 공통 타입: 판정 값, QC 컬럼, 게이트 결과 병합.
+"""Flagging 공통 타입: 판정 값, Flagging 컬럼, 게이트 결과 병합.
 
 Phase 2, 3 게이트도 이 포맷을 그대로 쓴다.
 """
@@ -16,19 +16,19 @@ RAW_SHEETS = (RAW_SHEET_ORIGINAL, RAW_SHEET_SUBSIDIARY)
 TEXT_FIELD = "Conversation Stream"
 ACCOUNT_FIELDS = ("User Name", "Author Screen Name", "Sender Screen Name")
 
-QC_SHEET_FULL = "QC_Full"
-QC_SHEET_CLEAN = "QC_Clean"
-QC_SHEET_DROPPED = "QC_Dropped"
-QC_SHEETS = (QC_SHEET_FULL, QC_SHEET_CLEAN, QC_SHEET_DROPPED)
+FLAG_SHEET_FULL = "Flag_Full"
+FLAG_SHEET_CLEAN = "Flag_Clean"
+FLAG_SHEET_DROPPED = "Flag_Dropped"
+FLAG_SHEETS = (FLAG_SHEET_FULL, FLAG_SHEET_CLEAN, FLAG_SHEET_DROPPED)
 
 # 두 Raw 시트를 한 시트로 합치므로 출처 추적용 컬럼을 둔다.
-QC_TRACE_COLUMNS = ["QC_Source_Sheet", "QC_Source_Row"]
-QC_COLUMNS = [
-    "QC_Verdict",
-    "QC_Rule",
-    "QC_Reason",
-    "QC_Confidence",
-    "QC_Cluster_ID",
+FLAG_TRACE_COLUMNS = ["Flag_Source_Sheet", "Flag_Source_Row"]
+FLAG_COLUMNS = [
+    "Flag_Verdict",
+    "Flag_Rule",
+    "Flag_Reason",
+    "Flag_Confidence",
+    "Flag_Cluster_ID",
 ]
 
 RULE_SEPARATOR = " | "
@@ -77,7 +77,7 @@ class GateOutcome:
 
 
 @dataclass(frozen=True)
-class QCRecord:
+class FlagRecord:
     verdict: Verdict
     rule: str
     reason: str
@@ -86,15 +86,15 @@ class QCRecord:
 
     def as_cells(self) -> dict[str, Any]:
         return {
-            "QC_Verdict": self.verdict.value,
-            "QC_Rule": self.rule,
-            "QC_Reason": self.reason,
-            "QC_Confidence": self.confidence,
-            "QC_Cluster_ID": self.cluster_id,
+            "Flag_Verdict": self.verdict.value,
+            "Flag_Rule": self.rule,
+            "Flag_Reason": self.reason,
+            "Flag_Confidence": self.confidence,
+            "Flag_Cluster_ID": self.cluster_id,
         }
 
 
-KEEP_RECORD = QCRecord(Verdict.KEEP, "", "", None, None)
+KEEP_RECORD = FlagRecord(Verdict.KEEP, "", "", None, None)
 
 
 @dataclass
@@ -109,11 +109,11 @@ class GateContext:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def merge_outcomes(outcomes: list[GateOutcome]) -> QCRecord:
-    """여러 게이트 결과를 한 행의 QC 값으로 합친다.
+def merge_outcomes(outcomes: list[GateOutcome]) -> FlagRecord:
+    """여러 게이트 결과를 한 행의 Flagging 값으로 합친다.
 
     - 판정은 가장 무거운 쪽(DROP > FLAG > KEEP).
-    - QC_Rule은 모든 규칙을 기록한다(KEEP이어도 규칙이 있으면 감사용으로 남김).
+    - Flag_Rule은 모든 규칙을 기록한다(KEEP이어도 규칙이 있으면 감사용으로 남김).
     - 신뢰도는 최종 판정을 만든 첫 결과의 값.
     """
 
@@ -139,7 +139,7 @@ def merge_outcomes(outcomes: list[GateOutcome]) -> QCRecord:
         (o.cluster_id for o in outcomes if o.cluster_id), None
     )
 
-    return QCRecord(
+    return FlagRecord(
         verdict=verdict,
         rule=RULE_SEPARATOR.join(rules),
         reason=reason,

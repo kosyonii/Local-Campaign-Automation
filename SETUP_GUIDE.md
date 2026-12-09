@@ -173,7 +173,7 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 
 > **종료 시각의 초는 반드시 `59`로 입력합니다.** `00`이면 해당 분의 데이터가 누락될 수 있습니다.
 
-실행 로그에 표시되는 `Output 폴더` / `Media 폴더`(예: `output\260927`, `media\260927`)를 메모해 둡니다. 같은 날짜로 여러 번 실행하면 `_1차`, `_2차` 폴더가 만들어집니다.
+실행 로그에 표시되는 `Output 폴더` / `Media 폴더`(예: `output\260927`, `media_output\260927`)를 메모해 둡니다. 같은 날짜로 여러 번 실행하면 `_1차`, `_2차` 폴더가 만들어집니다.
 
 단계별 역할:
 
@@ -204,7 +204,7 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 
 ### 5-2. PowerShell에서 직접 이어서 실행 (화면이 안 뜰 때)
 
-끊긴 단계 하나만 실행합니다. 예: `output\260927`, `media\260927`
+끊긴 단계 하나만 실행합니다. 예: `output\260927`, `media_output\260927`
 
 ```powershell
 # 1단계 (조회 시작/종료 시각을 끊기기 전과 똑같이 입력)
@@ -214,7 +214,7 @@ uv run python sprinklr_export_excel.py --output-dir "output\260927"
 uv run python raw_to_processed.py --output-dir "output\260927"
 
 # 3단계 (작업 날짜 260927 입력)
-uv run python media_extractor.py --output-dir "output\260927" --media-dir "media\260927"
+uv run python media_extractor.py --output-dir "output\260927" --media-dir "media_output\260927"
 
 # 4단계 (작업 날짜 260927 입력)
 uv run python llm_analysis_pipeline.py --output-dir "output\260927"
@@ -262,5 +262,5 @@ pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을
 
 ## 8. 보안 수칙
 
-공유하거나 커밋하지 않습니다: `.env`, Sprinklr Key/Token, 서비스 계정 JSON, `.instagram_cookies.txt`, 브라우저 프로필 폴더, 고객 데이터가 담긴 Excel(`output\`)과 미디어(`media\`).
+공유하거나 커밋하지 않습니다: `.env`, Sprinklr Key/Token, 서비스 계정 JSON, `.instagram_cookies.txt`, 브라우저 프로필 폴더, 고객 데이터가 담긴 Excel(`output\`)과 미디어(`media_output\`).
 위 항목들은 `.gitignore`에 들어 있지만, 새 파일을 만들 때는 `git status`로 한 번 더 확인합니다.

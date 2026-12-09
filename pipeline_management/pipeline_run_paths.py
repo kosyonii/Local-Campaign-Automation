@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = PROJECT_ROOT / "output"
-MEDIA_ROOT = PROJECT_ROOT / "media"
+MEDIA_ROOT = PROJECT_ROOT / "media_output"
 PAYLOAD_DIR = PROJECT_ROOT / "sprinklr_payloads"
 BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
 BUZZ_VOLUME_PAYLOAD = PAYLOAD_DIR / "buzz_volume_base_payload.json"
@@ -60,12 +60,12 @@ class PipelineRunPaths:
     최초 실행:
         run_number = 1
         output_dir = output/{YYMMDD}
-        media_dir = media/{YYMMDD}
+        media_dir = media_output/{YYMMDD}
 
     두 번째 실행부터:
         run_number = 2, 3, ...
         output_dir = output/{YYMMDD}_{run_number}차
-        media_dir = media/{YYMMDD}_{run_number}차
+        media_dir = media_output/{YYMMDD}_{run_number}차
     """
 
     input_date: str
@@ -199,7 +199,7 @@ def _create_directory_pair(
     media_dir: Path,
 ) -> None:
     """
-    output/media 폴더를 한 쌍으로 생성한다.
+    output/media_output 폴더를 한 쌍으로 생성한다.
 
     두 번째 폴더 생성에 실패하면 먼저 만든 빈 output 폴더를
     제거하여 한쪽만 남는 상태를 최대한 방지한다.
@@ -242,7 +242,7 @@ def _rename_directory_pair(
     target_media_dir: Path,
 ) -> None:
     """
-    output/media 기본 날짜 폴더를 각각 1차 폴더로 변경한다.
+    output/media_output 기본 날짜 폴더를 각각 1차 폴더로 변경한다.
 
     media 폴더 이름 변경에 실패하면 output 폴더 이름을 원래대로
     되돌리는 rollback을 시도한다.
@@ -304,13 +304,13 @@ def prepare_pipeline_run_paths(
     ----
     1. 최초 실행
        output/{date}
-       media/{date}
+       media_output/{date}
 
     2. 두 번째 실행
        기존 output/{date} -> output/{date}_1차
-       기존 media/{date}  -> media/{date}_1차
+       기존 media_output/{date}  -> media_output/{date}_1차
        신규 output/{date}_2차
-       신규 media/{date}_2차
+       신규 media_output/{date}_2차
 
     3. 세 번째 이후
        기존 최대 차수 + 1 폴더를 output/media에 함께 생성
@@ -438,7 +438,7 @@ def prepare_pipeline_run_paths(
             except Exception as rollback_exc:
                 raise RuntimeError(
                     "2차 실행 폴더 생성에 실패했고 기존 폴더명 복구도 실패했습니다. "
-                    "output/media 폴더 상태를 수동으로 확인해야 합니다."
+                    "output/media_output 폴더 상태를 수동으로 확인해야 합니다."
                 ) from rollback_exc
             raise
 
@@ -479,7 +479,7 @@ def parse_arguments() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(
         description=(
-            "로컬 캠페인 파이프라인의 날짜별 output/media 실행 폴더를 "
+            "로컬 캠페인 파이프라인의 날짜별 output/media_output 실행 폴더를 "
             "검색하고 다음 실행 차수를 생성합니다."
         )
     )
@@ -498,7 +498,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--media-root",
         type=Path,
-        default=project_root / "media",
+        default=MEDIA_ROOT,
         help="media 루트 폴더 경로",
     )
 

@@ -1,6 +1,6 @@
-# QC Gate — 팔로워/구독자 기준 (Conversation Stream)
+# Flagging Gate — 팔로워/구독자 기준 (Conversation Stream)
 #
-# 판정 (quality_control/follower_gate.py)
+# 판정 (flagging/follower_gate.py)
 #   기준 위젯 + 기준 채널이 아니면                -> 해당 없음 (KEEP, 규칙 없음)
 #   팔로워/구독자 >= threshold                    -> KEEP (규칙 없음)
 #   0 < 팔로워/구독자 < threshold                 -> DROP

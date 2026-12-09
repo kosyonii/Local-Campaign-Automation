@@ -2,7 +2,7 @@
 
 대상: 'Raw Data_전략법인' 시트만. 다른 시트는 건드리지 않는다.
 
-판정 (config/product_scope.yaml 머리말과 같은 흐름)
+판정 (config/flag_product_scope.yaml 머리말과 같은 흐름)
     비모바일 용어 없음                         -> KEEP
     비모바일 용어 + 강한 모바일 신호            -> KEEP  (규칙만 기록, 감사용)
     비모바일 용어 + 약한 모바일 신호만          -> FLAG
@@ -12,7 +12,7 @@
 
 DROP은 (1) 비모바일 용어 히트, (2) 모바일 신호 없음, (3) Gemini가 NON_MOBILE_ONLY,
 (4) Gemini가 인용한 근거가 원문에 실제로 있고 비모바일 제품을 지목 — 네 가지가 모두
-맞아야만 한다. Gemini confidence 숫자는 판정에 쓰지 않는다(QC_Confidence에 참고용으로만 기록).
+맞아야만 한다. Gemini confidence 숫자는 판정에 쓰지 않는다(Flag_Confidence에 참고용으로만 기록).
 """
 
 from __future__ import annotations
@@ -48,10 +48,10 @@ from .schema import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_SCOPE_CONFIG_PATH = BASE_DIR / "config" / "product_scope.yaml"
-DEFAULT_SYSTEM_PROMPT_PATH = BASE_DIR / "prompts" / "qc_scope_system_prompt.txt"
+DEFAULT_SCOPE_CONFIG_PATH = BASE_DIR / "config" / "flag_product_scope.yaml"
+DEFAULT_SYSTEM_PROMPT_PATH = BASE_DIR / "prompts" / "flag_scope_system_prompt.txt"
 
-CHECKPOINT_TAG = "qc_scope"
+CHECKPOINT_TAG = "flag_scope"
 
 # URL은 스캔하지 않는다(예: instagram.com/tv/ 경로가 TV로 오탐).
 BIO_FIELD = "Sender Bio"

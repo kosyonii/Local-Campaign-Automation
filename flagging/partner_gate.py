@@ -1,8 +1,8 @@
 """Gate — 파트너 위젯 당사(Samsung 전체) 무관 게시물 (태스크 1, 1차).
 
-대상: 'Raw Data_원문' 시트 중 config/partner_scope.yaml의 widgets 접두어에 맞는 행(3. Partner ...).
+대상: 'Raw Data_원문' 시트 중 config/flag_partner_scope.yaml의 widgets 접두어에 맞는 행(3. Partner ...).
 
-판정 (config/partner_scope.yaml 머리말과 같은 흐름)
+판정 (config/flag_partner_scope.yaml 머리말과 같은 흐름)
     당사 키워드 히트                           -> KEEP (규칙만 기록, 감사용)
     키워드 없음 + 본문이 너무 짧음              -> FLAG
     키워드 없음 + 본문 있음 + llm_drop_channels 밖(IG/YT/TT) -> FLAG (LLM 호출 없음)
@@ -56,10 +56,10 @@ from .scope_gate import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_PARTNER_CONFIG_PATH = BASE_DIR / "config" / "partner_scope.yaml"
-DEFAULT_PARTNER_PROMPT_PATH = BASE_DIR / "prompts" / "qc_partner_system_prompt.txt"
+DEFAULT_PARTNER_CONFIG_PATH = BASE_DIR / "config" / "flag_partner_scope.yaml"
+DEFAULT_PARTNER_PROMPT_PATH = BASE_DIR / "prompts" / "flag_partner_system_prompt.txt"
 
-CHECKPOINT_TAG = "qc_partner"
+CHECKPOINT_TAG = "flag_partner"
 CHECKPOINT_EXTRA_KEY = "partner_checkpoint_path"
 
 WIDGET_FIELD = "source_widget"

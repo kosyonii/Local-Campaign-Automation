@@ -33,7 +33,6 @@ from pipeline_management.checkpoint_utils import (
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = BASE_DIR / "output"
-LOCAL_MEDIA_ROOT = BASE_DIR / "media"
 
 ENV_INPUT_DATE = "LOCAL_CAMPAIGN_INPUT_DATE"
 ENV_RUN_NUMBER = "LOCAL_CAMPAIGN_RUN_NUMBER"
@@ -322,7 +321,7 @@ def parse_arguments() -> argparse.Namespace:
     전체 파이프라인 또는 모듈 단독 실행에 필요한 선택 인자를 읽는다.
 
     전체 파이프라인:
-        run_pipeline.py가 output/media 경로를 환경변수로 전달한다.
+        run_pipeline.py가 output/media_output 경로를 환경변수로 전달한다.
 
     단독 실행:
         --output-dir과 --media-dir로 기존 실행 차수 폴더를 지정한다.
@@ -330,7 +329,7 @@ def parse_arguments() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(
         description=(
-            "같은 실행 차수의 output/media 폴더를 사용하여 "
+            "같은 실행 차수의 output/media_output 폴더를 사용하여 "
             "소셜 미디어 파일을 추출합니다."
         )
     )
@@ -350,7 +349,7 @@ def parse_arguments() -> argparse.Namespace:
         type=Path,
         help=(
             "동일 차수의 기존 media 폴더. "
-            "예: media/260805_2차. "
+            "예: media_output/260805_2차. "
             "단독 실행 시 반드시 지정해야 합니다."
         ),
     )
@@ -429,7 +428,7 @@ def resolve_execution_directories(
     cli_media_dir: Path | None,
 ) -> tuple[Path, Path, int]:
     """
-    이번 모듈이 사용할 기존 output/media 실행 폴더를 확정한다.
+    이번 모듈이 사용할 기존 output/media_output 실행 폴더를 확정한다.
 
     각 경로의 우선순위:
         1. 명령행 인자
@@ -539,7 +538,7 @@ def resolve_execution_directories(
             "기존 차수에서 이 모듈만 단독 실행하는 경우:\n"
             "python media_extractor.py "
             '--output-dir "output\\260805_2차" '
-            '--media-dir "media\\260805_2차"'
+            '--media-dir "media_output\\260805_2차"'
         )
 
     for path_name, directory in (
@@ -577,7 +576,7 @@ def resolve_execution_directories(
 
     if output_run_number != media_run_number:
         raise ValueError(
-            "output/media 실행 차수 계산 결과가 일치하지 않습니다.\n"
+            "output/media_output 실행 차수 계산 결과가 일치하지 않습니다.\n"
             f"output 차수: {output_run_number}\n"
             f"media 차수: {media_run_number}"
         )
@@ -4004,7 +4003,7 @@ def main() -> None:
         )
 
         # 임시 폴더에 저장된 실제 파일 경로를
-        # 최종 media/{date}_{차수} 경로로 변환한다.
+        # 최종 media_output/{date}_{차수} 경로로 변환한다.
         processed_assets = rebase_media_asset_local_paths(
             media_assets=processed_assets,
             temporary_media_dir=temporary_media_dir,

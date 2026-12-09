@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quality_control.follower_gate import (  # noqa: E402
+from flagging.follower_gate import (  # noqa: E402
     DEFAULT_FOLLOWER_CONFIG_PATH,
     RULE_BELOW,
     RULE_UNKNOWN,
@@ -17,7 +17,7 @@ from quality_control.follower_gate import (  # noqa: E402
     load_follower_rule,
     parse_followers,
 )
-from quality_control.schema import (  # noqa: E402
+from flagging.schema import (  # noqa: E402
     RAW_SHEET_ORIGINAL,
     RAW_SHEET_SUBSIDIARY,
     RawRow,

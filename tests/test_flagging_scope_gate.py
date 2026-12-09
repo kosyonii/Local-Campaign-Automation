@@ -10,8 +10,8 @@ from openpyxl import Workbook, load_workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quality_control import run as qc_run  # noqa: E402
-from quality_control.schema import (  # noqa: E402
+from flagging import run as flag_run  # noqa: E402
+from flagging.schema import (  # noqa: E402
     RAW_SHEET_ORIGINAL,
     RAW_SHEET_SUBSIDIARY,
     GateContext,
@@ -20,7 +20,7 @@ from quality_control.schema import (  # noqa: E402
     Verdict,
     merge_outcomes,
 )
-from quality_control.scope_gate import (  # noqa: E402
+from flagging.scope_gate import (  # noqa: E402
     DEFAULT_SCOPE_CONFIG_PATH,
     Judgement,
     ScopeQuery,
@@ -341,10 +341,10 @@ def test_end_to_end_workbook(tmp_path, monkeypatch):
     build_input(source)
     before = source.read_bytes()
 
-    monkeypatch.setattr("quality_control.scope_gate.build_gemini_judge", lambda: fake_judge)
+    monkeypatch.setattr("flagging.scope_gate.build_gemini_judge", lambda: fake_judge)
 
-    out = tmp_path / "raw_qc.xlsx"
-    assert qc_run.main([str(source), "-o", str(out), "--workers", "2"]) == 0
+    out = tmp_path / "raw_flag.xlsx"
+    assert flag_run.main([str(source), "-o", str(out), "--workers", "2"]) == 0
 
     assert source.read_bytes() == before  # 원본 미변경
 
@@ -352,9 +352,9 @@ def test_end_to_end_workbook(tmp_path, monkeypatch):
     assert wb.sheetnames == [
         RAW_SHEET_ORIGINAL,
         RAW_SHEET_SUBSIDIARY,
-        "QC_Full",
-        "QC_Clean",
-        "QC_Dropped",
+        "Flag_Full",
+        "Flag_Clean",
+        "Flag_Dropped",
     ]
     # 원본 시트 보존
     assert wb[RAW_SHEET_ORIGINAL].max_row == 2
@@ -366,18 +366,18 @@ def test_end_to_end_workbook(tmp_path, monkeypatch):
         header = [c.value for c in sheet[1]]
         return [dict(zip(header, r)) for r in sheet.iter_rows(min_row=2, values_only=True)]
 
-    flagged, clean, dropped = table("QC_Full"), table("QC_Clean"), table("QC_Dropped")
+    flagged, clean, dropped = table("Flag_Full"), table("Flag_Clean"), table("Flag_Dropped")
 
     assert len(flagged) == 6  # 원문 1 + 전략법인 5
     assert len(dropped) == 1 and len(clean) == 5
-    assert dropped[0]["QC_Source_Row"] == 3
-    assert dropped[0]["QC_Verdict"] == "DROP"
-    assert dropped[0]["QC_Rule"] == "SCOPE_NONMOBILE_ONLY"
-    assert dropped[0]["QC_Confidence"] == 95
-    assert "Samsung TV" in dropped[0]["QC_Reason"]
-    assert all(r["QC_Verdict"] != "DROP" for r in clean)
+    assert dropped[0]["Flag_Source_Row"] == 3
+    assert dropped[0]["Flag_Verdict"] == "DROP"
+    assert dropped[0]["Flag_Rule"] == "SCOPE_NONMOBILE_ONLY"
+    assert dropped[0]["Flag_Confidence"] == 95
+    assert "Samsung TV" in dropped[0]["Flag_Reason"]
+    assert all(r["Flag_Verdict"] != "DROP" for r in clean)
 
-    verdicts = {(r["QC_Source_Sheet"], r["QC_Source_Row"]): r["QC_Verdict"] for r in flagged}
+    verdicts = {(r["Flag_Source_Sheet"], r["Flag_Source_Row"]): r["Flag_Verdict"] for r in flagged}
     assert verdicts[(RAW_SHEET_ORIGINAL, 2)] == "KEEP"
     assert verdicts[(RAW_SHEET_SUBSIDIARY, 2)] == "KEEP"
     assert verdicts[(RAW_SHEET_SUBSIDIARY, 4)] == "FLAG"
@@ -392,41 +392,49 @@ def test_end_to_end_workbook(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".*.checkpoint.json"))
 
 
-def test_rerun_on_qc_output_is_idempotent(tmp_path, monkeypatch):
+@pytest.mark.parametrize("previous_sheet_prefix", ["Flag", "QC"])
+def test_rerun_on_flag_output_is_idempotent(tmp_path, monkeypatch, previous_sheet_prefix):
     source = tmp_path / "raw.xlsx"
     build_input(source)
-    monkeypatch.setattr("quality_control.scope_gate.build_gemini_judge", lambda: fake_judge)
+    monkeypatch.setattr("flagging.scope_gate.build_gemini_judge", lambda: fake_judge)
 
-    first = tmp_path / "raw_qc.xlsx"
-    qc_run.main([str(source), "-o", str(first), "--workers", "2"])
+    first = tmp_path / "raw_flag.xlsx"
+    flag_run.main([str(source), "-o", str(first), "--workers", "2"])
+    if previous_sheet_prefix == "QC":
+        workbook = load_workbook(first)
+        for suffix in ("Full", "Clean", "Dropped"):
+            workbook[f"Flag_{suffix}"].title = f"QC_{suffix}"
+        workbook.save(first)
     second = tmp_path / "again.xlsx"
-    qc_run.main([str(first), "-o", str(second), "--workers", "2"])
+    flag_run.main([str(first), "-o", str(second), "--workers", "2"])
 
     wb = load_workbook(second)
-    assert wb.sheetnames.count("QC_Full") == 1
-    assert wb["QC_Full"].max_row == 7
-    assert wb["QC_Dropped"].max_row == 2
+    assert wb.sheetnames.count("Flag_Full") == 1
+    assert all(not name.startswith("QC_") for name in wb.sheetnames)
+    assert wb["Flag_Full"].max_row == 7
+    assert wb["Flag_Dropped"].max_row == 2
 
 
 def test_refuses_to_overwrite_input(tmp_path):
     source = tmp_path / "raw.xlsx"
     build_input(source)
-    assert qc_run.main([str(source), "-o", str(source), "--no-llm"]) == 2
+    assert flag_run.main([str(source), "-o", str(source), "--no-llm"]) == 2
 
 
 def test_default_output_name(tmp_path):
-    assert qc_run.default_output_path(tmp_path / "a.xlsx").name == "a_qc.xlsx"
-    assert qc_run.default_output_path(tmp_path / "a_qc.xlsx").name == "a_qc.xlsx"
+    assert flag_run.default_output_path(tmp_path / "a.xlsx").name == "a_flag.xlsx"
+    assert flag_run.default_output_path(tmp_path / "a_flag.xlsx").name == "a_flag.xlsx"
+    assert flag_run.default_output_path(tmp_path / "a_qc.xlsx").name == "a_flag.xlsx"
 
 
 def test_no_llm_cli_flags_instead_of_dropping(tmp_path):
     source = tmp_path / "raw.xlsx"
     build_input(source)
-    out = tmp_path / "raw_qc.xlsx"
-    assert qc_run.main([str(source), "-o", str(out), "--no-llm"]) == 0
+    out = tmp_path / "raw_flag.xlsx"
+    assert flag_run.main([str(source), "-o", str(out), "--no-llm"]) == 0
     wb = load_workbook(out)
-    assert wb["QC_Dropped"].max_row == 1  # 헤더만
-    assert wb["QC_Clean"].max_row == 7
+    assert wb["Flag_Dropped"].max_row == 1  # 헤더만
+    assert wb["Flag_Clean"].max_row == 7
 
 
 # --- 체크포인트 ----------------------------------------------------------------
@@ -435,7 +443,7 @@ def test_no_llm_cli_flags_instead_of_dropping(tmp_path):
 def test_checkpoint_resume_skips_successful_rows(tmp_path):
     source = tmp_path / "raw.xlsx"
     build_input(source)
-    out = tmp_path / "raw_qc.xlsx"
+    out = tmp_path / "raw_flag.xlsx"
     calls: list[str] = []
     fail = {"Molotov"}
 
@@ -445,10 +453,10 @@ def test_checkpoint_resume_skips_successful_rows(tmp_path):
             raise RuntimeError("503 unavailable")
         return fake_judge(query)
 
-    from quality_control import scope_gate
+    from flagging import scope_gate
 
     wb = load_workbook(source)
-    rows, _ = qc_run.read_raw_rows(wb)
+    rows, _ = flag_run.read_raw_rows(wb)
     context = GateContext(source, out, use_llm=True, workers=1)
 
     first = scope_gate.run_scope_gate(rows, context, judge=flaky)
@@ -470,11 +478,11 @@ def test_checkpoint_resume_skips_successful_rows(tmp_path):
 def test_checkpoint_ignored_when_input_changes(tmp_path):
     source = tmp_path / "raw.xlsx"
     build_input(source)
-    out = tmp_path / "raw_qc.xlsx"
-    from quality_control import scope_gate
+    out = tmp_path / "raw_flag.xlsx"
+    from flagging import scope_gate
 
     wb = load_workbook(source)
-    rows, _ = qc_run.read_raw_rows(wb)
+    rows, _ = flag_run.read_raw_rows(wb)
     context = GateContext(source, out, use_llm=True, workers=1)
 
     def boom(query):

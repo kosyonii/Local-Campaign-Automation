@@ -29,7 +29,6 @@ build_url_cell_value(channel, post_url) -> str | None
 
 import atexit
 import base64
-import csv
 import html
 import logging
 import re
@@ -809,44 +808,9 @@ class CommentExtractorSession:
 
         return stats
 
-    def export_call_records_csv(
-        self,
-        path: Path,
-    ) -> None:
-        """
-        채널/URL별 개별 호출 기록을 CSV로 저장한다.
-
-        case1/case2 before-after 비교 시 어느 채널·게시물이
-        전체 소요시간을 주도했는지 분석하는 용도.
-        """
-
+    def get_call_records(self) -> list[dict[str, object]]:
         with self._stats_lock:
-            records = list(self._call_records)
-
-        path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-        with path.open(
-            "w",
-            newline="",
-            encoding="utf-8-sig",
-        ) as csv_file:
-            writer = csv.DictWriter(
-                csv_file,
-                fieldnames=[
-                    "channel",
-                    "url",
-                    "extracted",
-                    "error",
-                    "duration_seconds",
-                ],
-            )
-            writer.writeheader()
-
-            for record in records:
-                writer.writerow(record)
+            return [record.copy() for record in self._call_records]
 
     def prefetch_comment_urls(
         self,

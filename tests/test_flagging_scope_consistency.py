@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quality_control.scope_gate import (  # noqa: E402
+from flagging.scope_gate import (  # noqa: E402
     Judgement,
     ScopeQuery,
     evidence_in_text,

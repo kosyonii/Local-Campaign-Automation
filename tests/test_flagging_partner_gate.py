@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quality_control import run as qc_run  # noqa: E402
-from quality_control.partner_gate import (  # noqa: E402
+from flagging import run as flag_run  # noqa: E402
+from flagging.partner_gate import (  # noqa: E402
     DEFAULT_PARTNER_CONFIG_PATH,
     Judgement,
     PartnerQuery,
@@ -18,7 +18,7 @@ from quality_control.partner_gate import (  # noqa: E402
     load_partner_config,
     run_partner_gate,
 )
-from quality_control.schema import (  # noqa: E402
+from flagging.schema import (  # noqa: E402
     RAW_SHEET_ORIGINAL,
     RAW_SHEET_SUBSIDIARY,
     GateContext,
@@ -280,8 +280,8 @@ def test_config_validation(tmp_path):
 
 
 def test_partner_is_not_in_default_gates():
-    assert "partner" in qc_run.GATES
-    assert "partner" not in qc_run.DEFAULT_GATES
+    assert "partner" in flag_run.GATES
+    assert "partner" not in flag_run.DEFAULT_GATES
 
 
 # --- 근거 인용 보정 / 안정화 ---------------------------------------------------
@@ -305,7 +305,7 @@ def test_evidence_check_is_tolerant(tmp_path, text, evidence):
 
 
 def test_stable_judge_retries_garbled_reason():
-    from quality_control.partner_gate import make_stable_judge
+    from flagging.partner_gate import make_stable_judge
 
     calls = []
 
@@ -320,7 +320,7 @@ def test_stable_judge_retries_garbled_reason():
 
 
 def test_stable_judge_requires_two_agreeing_drop_calls():
-    from quality_control.partner_gate import make_stable_judge
+    from flagging.partner_gate import make_stable_judge
 
     answers = [
         judgement("UNRELATED_TO_SAMSUNG", evidence="injury update"),
@@ -337,7 +337,7 @@ def test_stable_judge_requires_two_agreeing_drop_calls():
 
 
 def test_stable_judge_confirms_drop_when_both_calls_agree():
-    from quality_control.partner_gate import make_stable_judge
+    from flagging.partner_gate import make_stable_judge
 
     calls = []
 

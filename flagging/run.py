@@ -1,8 +1,8 @@
-"""QC 게이트 CLI.
+"""Sprinklr 원본 수기 검수 보조 CLI.
 
-    python -m quality_control.run INPUT.xlsx [-o OUTPUT.xlsx] [--gates scope] [--no-llm]
+    python -m flagging.run INPUT.xlsx [-o OUTPUT.xlsx] [--gates scope] [--no-llm]
 
-원본 시트는 그대로 두고 QC_Full / QC_Clean / QC_Dropped 시트를 추가한 새 파일을 만든다.
+원본 시트는 그대로 두고 Flag_Full / Flag_Clean / Flag_Dropped 시트를 추가한 새 파일을 만든다.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pipeline_management.checkpoint_utils import remove_checkpoint
 from .schema import (
     GateContext,
     GateOutcome,
-    QCRecord,
+    FlagRecord,
     RawRow,
     Verdict,
     merge_outcomes,
@@ -26,7 +26,7 @@ from .schema import (
 from .follower_gate import run_follower_gate
 from .partner_gate import run_partner_gate
 from .scope_gate import run_scope_gate
-from .workbook_io import load_input_workbook, read_raw_rows, write_qc_workbook
+from .workbook_io import load_input_workbook, read_raw_rows, write_flag_workbook
 
 GateFn = Callable[[list[RawRow], GateContext], dict[str, GateOutcome]]
 
@@ -40,23 +40,20 @@ GATES: dict[str, GateFn] = {
 # partner는 프롬프트 확인 전이라 기본 실행에서 뺀다(--gates scope,follower,partner로 명시 실행).
 DEFAULT_GATES = ("scope", "follower")
 
-OUTPUT_SUFFIX = "_qc"
+OUTPUT_SUFFIX = "_flag"
 DROP_PREVIEW_CHARS = 70
 
 
 def default_output_path(input_path: Path) -> Path:
-    stem = input_path.stem
-
-    if stem.endswith(OUTPUT_SUFFIX):
-        stem = stem[: -len(OUTPUT_SUFFIX)]
+    stem = input_path.stem.removesuffix(OUTPUT_SUFFIX).removesuffix("_qc")
 
     return input_path.with_name(f"{stem}{OUTPUT_SUFFIX}.xlsx")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="python -m quality_control.run",
-        description="Sprinklr raw 수기 검수 자동화 (DROP / FLAG / KEEP)",
+        prog="python -m flagging.run",
+        description="Sprinklr 원본 수기 검수 보조 (DROP / FLAG / KEEP)",
     )
     parser.add_argument("input", type=Path, help="1단계 raw Excel")
     parser.add_argument(
@@ -81,17 +78,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--scope-config",
         type=Path,
-        help="비모바일 scope 사전 YAML (기본: config/product_scope.yaml)",
+        help="비모바일 scope 사전 YAML (기본: config/flag_product_scope.yaml)",
     )
     parser.add_argument(
         "--partner-config",
         type=Path,
-        help="파트너 당사 키워드 YAML (기본: config/partner_scope.yaml)",
+        help="파트너 당사 키워드 YAML (기본: config/flag_partner_scope.yaml)",
     )
     parser.add_argument(
         "--follower-config",
         type=Path,
-        help="팔로워 기준 YAML (기본: config/follower_rule.yaml)",
+        help="팔로워 기준 YAML (기본: config/flag_follower_rule.yaml)",
     )
 
     return parser.parse_args(argv)
@@ -133,18 +130,18 @@ def run(args: argparse.Namespace) -> int:
 
     workbook = load_input_workbook(input_path)
     rows, raw_columns = read_raw_rows(workbook)
-    print(f"[QC] 입력 {len(rows)}행: {dict(Counter(r.sheet for r in rows))}")
+    print(f"[Flagging] 입력 {len(rows)}행: {dict(Counter(r.sheet for r in rows))}")
 
     per_row: dict[str, list[GateOutcome]] = {}
 
     for name in gate_names:
-        print(f"[QC] 게이트 실행: {name}")
+        print(f"[Flagging] 게이트 실행: {name}")
 
         try:
             outcomes = GATES[name](rows, ctx)
         except (ImportError, RuntimeError, FileNotFoundError) as exc:
             print(
-                f"[QC] 게이트 '{name}' 실패: {exc}\n"
+                f"[Flagging] 게이트 '{name}' 실패: {exc}\n"
                 "     Gemini 없이 키워드만 돌리려면 --no-llm을 쓰세요.",
                 file=sys.stderr,
             )
@@ -154,7 +151,7 @@ def run(args: argparse.Namespace) -> int:
             per_row.setdefault(key, []).append(outcome)
 
     records = {key: merge_outcomes(o) for key, o in per_row.items()}
-    counts = write_qc_workbook(
+    counts = write_flag_workbook(
         workbook, output_path, rows, raw_columns, records
     )
 
@@ -169,7 +166,7 @@ def run(args: argparse.Namespace) -> int:
 
 def print_summary(
     rows: list[RawRow],
-    records: dict[str, QCRecord],
+    records: dict[str, FlagRecord],
     counts: dict[str, int],
     output_path: Path,
 ) -> None:
@@ -184,9 +181,9 @@ def print_summary(
         if rule
     )
 
-    print(f"\n[QC] 판정: {dict(verdicts)}")
-    print(f"[QC] 규칙별: {dict(rules)}")
-    print(f"[QC] 시트 행 수: {counts}")
+    print(f"\n[Flagging] 판정: {dict(verdicts)}")
+    print(f"[Flagging] 규칙별: {dict(rules)}")
+    print(f"[Flagging] 시트 행 수: {counts}")
 
     drops = [
         (r, records[r.key])
@@ -195,14 +192,14 @@ def print_summary(
     ]
 
     if drops:
-        print("\n[QC] DROP 목록 — 최종 수기 검수 때 한 번 훑어보세요")
+        print("\n[Flagging] DROP 목록 — 최종 수기 검수 때 한 번 훑어보세요")
 
         for row, record in drops:
             text = str(row.values.get("Conversation Stream") or "")
             preview = " ".join(text.split())[:DROP_PREVIEW_CHARS]
             print(f"  {row.key}  {preview}\n      -> {record.reason}")
 
-    print(f"\n[QC] 저장 완료: {output_path}")
+    print(f"\n[Flagging] 저장 완료: {output_path}")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -32,6 +32,8 @@ from data_collection.comment_extractor import (
     INSTAGRAM_PREFETCH_MAX_WORKERS,
     YOUTUBE_PREFETCH_MAX_WORKERS,
 )
+from pipeline_management.pipeline_run_paths import RUN_FOLDER_SUFFIX
+from pipeline_management.timing_csv import append_timing_rows
 from data_processing.raw_to_processed import (
     NEW_SHEET_NAME,
     OUTPUT_COLUMNS,
@@ -588,10 +590,26 @@ def main() -> None:
         raise
 
     finally:
-        timing_csv_path = output_dir / "comment_extraction_timings.csv"
-
         try:
-            comment_session.export_call_records_csv(timing_csv_path)
+            run_label = output_dir.name.partition("_")[2] or f"1{RUN_FOLDER_SUFFIX}"
+            timing_csv_path = append_timing_rows(
+                output_dir,
+                (
+                    {
+                        "event": "comment",
+                        "module_name": "consumer_reaction_url.py",
+                        "run_label": run_label,
+                        "elapsed_seconds": record["duration_seconds"],
+                        "channel": record["channel"],
+                        "url": record["url"],
+                        "extracted": record["extracted"],
+                        "error": record["error"],
+                    }
+                    for record in comment_session.get_call_records()
+                ),
+            )
+            if timing_csv_path is not None:
+                print(f"[TIMING] timing CSV: {timing_csv_path}")
         except Exception as exc:
             print(
                 "[WARNING] 댓글 추출 소요시간 CSV 저장 실패: "
@@ -611,7 +629,6 @@ def main() -> None:
         f"{total_elapsed_seconds:.1f}s "
         f"({total_elapsed_seconds / 60:.1f}min)"
     )
-    print(f"[TIMING] comment extraction timing CSV: {timing_csv_path}")
 
 
 if __name__ == "__main__":
