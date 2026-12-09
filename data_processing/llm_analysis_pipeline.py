@@ -4700,7 +4700,7 @@ def parse_args() -> argparse.Namespace:
         "--country-mapping-file",
         type=Path,
         help=(
-            "Country–Subsidiary 매핑 JSON 경로. 미지정 시 "
+            "Country-Subsidiary 매핑 JSON 경로. 미지정 시 "
             "config/country_subsidiary_mapping.json 사용"
         ),
     )
