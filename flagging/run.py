@@ -78,17 +78,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--scope-config",
         type=Path,
-        help="비모바일 scope 사전 YAML (기본: config/flag_product_scope.yaml)",
+        help="비모바일 scope 사전 YAML (기본: config.yaml의 flag_product_scope)",
     )
     parser.add_argument(
         "--partner-config",
         type=Path,
-        help="파트너 당사 키워드 YAML (기본: config/flag_partner_scope.yaml)",
+        help="파트너 당사 키워드 YAML (기본: config.yaml의 flag_partner_scope)",
     )
     parser.add_argument(
         "--follower-config",
         type=Path,
-        help="팔로워 기준 YAML (기본: config/flag_follower_rule.yaml)",
+        help="팔로워 기준 YAML (기본: config.yaml의 flag_follower_rule)",
     )
 
     return parser.parse_args(argv)

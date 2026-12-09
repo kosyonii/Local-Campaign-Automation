@@ -26,6 +26,8 @@ from openpyxl.utils.dataframe import dataframe_to_rows
 
 from dotenv import load_dotenv
 
+from pipeline_management.settings import prompt_sprinklr_datetimes
+
 from pipeline_management import sprinklr_rate_limiter
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
@@ -820,34 +822,6 @@ def load_payload(payload_path: str | Path) -> dict:
 
 # =========================================================
 # 5. save modified payload (backup: optional)
-# =========================================================
-
-def save_payload(
-    payload: dict,
-    payload_path: str | Path,
-    make_backup: bool = False,
-) -> None:
-    """
-    수정된 payload dict를 원래 JSON 파일에 저장
-
-    make_backup=True이면 기존 payload 파일을 .bak 파일로 백업한 뒤 저장
-    """
-
-    path = Path(payload_path)
-
-    if make_backup and path.exists():
-        backup_path = path.with_suffix(path.suffix + ".bak")
-        with open(path, "r", encoding="utf-8") as src:
-            original_text = src.read()
-
-        with open(backup_path, "w", encoding="utf-8") as bak:
-            bak.write(original_text)
-
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-# =========================================================
-# 6. Payload 날짜 변경 (사용자 지정) 
 # =========================================================
 
 def update_payload_time_range(
@@ -2689,12 +2663,6 @@ def process_widget_task(
         end_time_ms=end_time_ms,
     )
 
-    save_payload(
-        payload=payload,
-        payload_path=payload_path,
-        make_backup=False,
-    )
-
     sprinklr_rate_limiter.safe_print(
         "Calling Sprinklr API with hasMore pagination... "
         f"widget={widget_name}"
@@ -2742,18 +2710,17 @@ def main() -> None:
     # 1. User input 받기 및 가공
     print("=== Sprinklr Export to Excel ===")
 
-    start_datetime = input(
+    start_datetime, end_datetime = prompt_sprinklr_datetimes(
         "\nSprinklr 조회 시작 날짜와 시간을 입력하세요.\n"
         "형식: YYYY-MM-DD HH:MM:SS\n"
         "예시: 2026-07-26 19:00:00\n"
-        "입력: "
-    ).strip()
-    end_datetime = input(
+        "입력: ",
         "\nSprinklr 조회 종료 날짜와 시간을 입력하세요.\n"
         "형식: YYYY-MM-DD HH:MM:SS\n"
         "예시: 2026-07-26 19:00:00\n"
-        "입력: "
-    ).strip()
+        "입력: ",
+    )
+
 
     start_time_ms, end_time_ms, data_cut_start, data_cut_end = build_time_range_from_datetimes(
         start_datetime_str=start_datetime,

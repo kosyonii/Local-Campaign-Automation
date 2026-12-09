@@ -1,4 +1,6 @@
 from datetime import datetime
+
+from pipeline_management.settings import prompt_sprinklr_datetimes
 import subprocess
 import sys
 
@@ -95,19 +97,16 @@ def main() -> None:
     print("Local Campaign 전체 자동화 파이프라인")
     print("=" * 70)
 
-    start_datetime_text = input(
+    start_datetime_text, end_datetime_text = prompt_sprinklr_datetimes(
         "\nSprinklr 조회 시작 날짜와 시간을 입력하세요.\n"
         "형식: YYYY-MM-DD HH:MM:SS\n"
         "예시: 2026-07-26 19:00:00\n"
-        "입력: "
-    ).strip()
-
-    end_datetime_text = input(
+        "입력: ",
         "\nSprinklr 조회 종료 날짜와 시간을 입력하세요.\n"
         "형식: YYYY-MM-DD HH:MM:SS\n"
         "예시: 2026-07-27 19:00:00\n"
-        "입력: "
-    ).strip()
+        "입력: ",
+    )
 
     start_datetime = parse_datetime(
         datetime_text=start_datetime_text,

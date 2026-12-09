@@ -3,11 +3,8 @@ import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-import yaml
+from .settings import load_config
 
-from .pipeline_run_paths import PROJECT_ROOT
-
-PIPELINE_CONFIG_PATH = PROJECT_ROOT / "config" / "pipeline.yaml"
 TIMING_CSV_NAME = "timings.csv"
 TIMING_COLUMNS = (
     "event", "module_name", "run_label", "started_at_utc",
@@ -20,8 +17,7 @@ def append_timing_rows(
     output_dir: Path,
     rows: Iterable[Mapping[str, object]],
 ) -> Path | None:
-    with PIPELINE_CONFIG_PATH.open(encoding="utf-8") as config_file:
-        options = yaml.safe_load(config_file)
+    options = load_config()
     write_csv = options.get("write_timing_csv", True)
     if not isinstance(write_csv, bool):
         raise ValueError("write_timing_csv must be true or false")

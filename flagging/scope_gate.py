@@ -2,7 +2,7 @@
 
 대상: 'Raw Data_전략법인' 시트만. 다른 시트는 건드리지 않는다.
 
-판정 (config/flag_product_scope.yaml 머리말과 같은 흐름)
+판정 (config.yaml의 flag_product_scope 머리말과 같은 흐름)
     비모바일 용어 없음                         -> KEEP
     비모바일 용어 + 강한 모바일 신호            -> KEEP  (규칙만 기록, 감사용)
     비모바일 용어 + 약한 모바일 신호만          -> FLAG
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-import yaml
+from pipeline_management.settings import PIPELINE_CONFIG_PATH, load_flagging_rule
 
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
@@ -48,7 +48,7 @@ from .schema import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_SCOPE_CONFIG_PATH = BASE_DIR / "config" / "flag_product_scope.yaml"
+DEFAULT_SCOPE_CONFIG_PATH = PIPELINE_CONFIG_PATH
 DEFAULT_SYSTEM_PROMPT_PATH = BASE_DIR / "prompts" / "flag_scope_system_prompt.txt"
 
 CHECKPOINT_TAG = "flag_scope"
@@ -188,7 +188,7 @@ def _build_group(name: str, terms: Any) -> TermGroup:
 
 
 def load_scope_dictionary(path: Path) -> ScopeDictionary:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    data = load_flagging_rule("flag_product_scope", Path(path))
 
     for key in ("nonmobile", "mobile_strong", "mobile_weak"):
         if key not in data:

@@ -17,6 +17,7 @@ from pipeline_management.pipeline_run_paths import (
     PROJECT_ROOT,
     pipeline_script_path,
 )
+from pipeline_management.settings import sprinklr_date_defaults
 
 
 # =============================================================================
@@ -102,14 +103,16 @@ def _initialize_session_state() -> None:
         second=0,
         microsecond=0,
     )
-    default_start = now - timedelta(days=1)
+    configured_start, configured_end = sprinklr_date_defaults()
+    default_start = configured_start or (now - timedelta(days=1))
+    default_end = configured_end or now
 
     defaults: dict[str, Any] = {
         # Full Pipeline
         "start_date": default_start.date(),
         "start_time": default_start.time(),
-        "end_date": now.date(),
-        "end_time": now.time(),
+        "end_date": default_end.date(),
+        "end_time": default_end.time(),
         "last_logs": [],
         "last_result": None,
         "last_error": None,
@@ -119,8 +122,8 @@ def _initialize_session_state() -> None:
         "missing_query_initialized": False,
         "missing_start_date": default_start.date(),
         "missing_start_time": default_start.time(),
-        "missing_end_date": now.date(),
-        "missing_end_time": now.time(),
+        "missing_end_date": default_end.date(),
+        "missing_end_time": default_end.time(),
         "missing_last_logs": [],
         "missing_last_result": None,
         "missing_last_error": None,
@@ -131,8 +134,8 @@ def _initialize_session_state() -> None:
         "individual_overwrite": False,
         "individual_start_date": default_start.date(),
         "individual_start_time": default_start.time(),
-        "individual_end_date": now.date(),
-        "individual_end_time": now.time(),
+        "individual_end_date": default_end.date(),
+        "individual_end_time": default_end.time(),
         "individual_last_logs": [],
         "individual_last_result": None,
         "individual_last_error": None,

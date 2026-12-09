@@ -770,8 +770,7 @@ Local_Campaign_Automation
 │  ├─ user_prompt.txt
 │  └─ response_schema.json
 │
-├─ config/
-│  └─ country_subsidiary_mapping.json
+├─ config.yaml
 │
 ├─ output/
 │  ├─ YYMMDD/                      # 해당 날짜의 첫 실행 폴더
@@ -983,6 +982,21 @@ DefaultCredentialsError
 
 ## 7. 환경변수 및 설정값
 
+공용 설정은 `config.yaml`에서 관리합니다. 국가·법인 매핑, 플래깅 규칙, 타이밍 CSV 설정도 같은 파일에 있습니다.
+
+```yaml
+gemini:
+  model: gemini-4-hydrogen
+
+sprinklr:
+  start_datetime: "2026-12-07 00:00:00"
+  end_datetime: "2026-12-07 23:59:59"
+```
+
+- 모델 선택 우선순위는 CLI의 `--model`, 환경변수 또는 `.env`의 `GEMINI_MODEL`, YAML의 `gemini.model` 순서입니다.
+- Sprinklr 기간은 한국시간 기준입니다. 두 값을 `null`로 두면 기존 방식으로 날짜를 입력합니다. 기간을 설정하면 Streamlit의 기본값이 되며, 직접 실행에서는 날짜 입력란을 비워 사용할 수 있습니다. 직접 입력한 날짜가 우선합니다. Streamlit은 시작 분의 00초와 종료 분의 59초를 사용합니다.
+- 일반 수집과 누락건 수집은 실행 날짜를 API 요청을 만들 때 적용합니다. 조회 날짜가 바뀌어도 원본 payload JSON의 날짜는 바뀌지 않습니다.
+
 프로젝트에서 `.env` 파일을 사용하는 경우 프로젝트 루트에 `.env` 파일을 생성합니다.
 
 환경변수는 다음과 같습니다.
@@ -1042,7 +1056,7 @@ credentials*.json
 Thumbs.db
 ```
 
-JSON Schema 및 프로젝트 설정 파일까지 제외되지 않도록 `*.json` 전체를 `.gitignore`에 등록하지 않는 것을 권장합니다. 따라서 `prompts/response_schema.json`, `config/country_subsidiary_mapping.json`과 같이 프로젝트 실행에 필요한 JSON 파일은 Git에서 관리할 수 있습니다.
+JSON Schema 가 제외되지 않도록 `*.json` 전체를 `.gitignore`에 등록하지 않는 것을 권장합니다. 따라서 `prompts/response_schema.json`처럼 프로젝트 실행에 필요한 JSON 파일은 Git에서 관리할 수 있습니다.
 
 ---
 
@@ -1056,7 +1070,7 @@ JSON Schema 및 프로젝트 설정 파일까지 제외되지 않도록 `*.json`
 * 1절의 필수 운영 규칙을 완료했는지 확인
 * 실행 대상 날짜가 올바른지 확인
 * 입력 Excel 파일이 지정된 경로에 존재하는지 확인
-* Prompt, JSON Schema 및 `config/country_subsidiary_mapping.json` 파일이 존재하는지 확인
+* Prompt, JSON Schema 및 `config.yaml` 파일이 존재하는지 확인
 * Google Cloud 계정과 프로젝트가 올바른지 확인
 * 기존 결과 파일이 있는 경우 덮어쓰기 여부 확인
 
@@ -1530,7 +1544,7 @@ Samsung Korea / SamsungKorea / Samsung Korea 삼성전자 계정
 Country–Subsidiary 매핑은 다음 파일의 정확한 Country 문자열을 기준으로 처리합니다.
 
 ```text
-config/country_subsidiary_mapping.json
+config.yaml
 ```
 
 예:

@@ -24,6 +24,8 @@ from openpyxl.utils.dataframe import dataframe_to_rows
 
 from dotenv import load_dotenv
 
+from pipeline_management.settings import prompt_sprinklr_datetimes
+
 CODE_VERSION = "20260903_MISSING_HASMORE_HEADINGS_ONLY_V3"
 print(f"[SPRINKLR MISSING EXPORT LOADED] {CODE_VERSION}")
 
@@ -665,34 +667,6 @@ def load_payload(payload_path: str | Path) -> dict:
 
 # =========================================================
 # 5. save modified payload (backup: optional)
-# =========================================================
-
-def save_payload(
-    payload: dict,
-    payload_path: str | Path,
-    make_backup: bool = False,
-) -> None:
-    """
-    수정된 payload dict를 원래 JSON 파일에 저장
-
-    make_backup=True이면 기존 payload 파일을 .bak 파일로 백업한 뒤 저장
-    """
-
-    path = Path(payload_path)
-
-    if make_backup and path.exists():
-        backup_path = path.with_suffix(path.suffix + ".bak")
-        with open(path, "r", encoding="utf-8") as src:
-            original_text = src.read()
-
-        with open(backup_path, "w", encoding="utf-8") as bak:
-            bak.write(original_text)
-
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-# =========================================================
-# 6. Payload 날짜 변경 (사용자 지정) 
 # =========================================================
 
 def update_payload_time_range(
@@ -2520,13 +2494,11 @@ def main() -> None:
     print("=== 누락 Sprinklr Export to Excel ===")
     print("Please provide the following inputs:")
 
-    start_datetime = input(
-        "Enter start datetime (YYYY-MM-DD HH:MM:SS): "
-    ).strip()
+    start_datetime, end_datetime = prompt_sprinklr_datetimes(
+        "Enter start datetime (YYYY-MM-DD HH:MM:SS): ",
+        "Enter end datetime (YYYY-MM-DD HH:MM:SS): ",
+    )
 
-    end_datetime = input(
-        "Enter end datetime (YYYY-MM-DD HH:MM:SS): "
-    ).strip()
 
     (
         start_time_ms,
@@ -2598,12 +2570,6 @@ def main() -> None:
                 payload=payload,
                 start_time_ms=start_time_ms,
                 end_time_ms=end_time_ms,
-            )
-
-            save_payload(
-                payload=payload,
-                payload_path=payload_path,
-                make_backup=False,
             )
 
             print(

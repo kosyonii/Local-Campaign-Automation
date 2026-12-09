@@ -1,0 +1,819 @@
+# 설정 목차
+# 1. write_timing_csv             단계별 실행 시간 CSV 저장 여부 / Cloud 운영에서는 Cloud Logs로 대체
+# 2. gemini                       분석에 사용할 기본 Gemini 모델
+# 3. sprinklr                     Sprinklr 조회 기간 기본값 (한국시간)
+# 4. country_subsidiary_mapping   국가명과 법인 코드 매핑
+# 5. flag_product_scope           모바일·비모바일 제품 범위 판정 기준
+# 6. flag_partner_scope           파트너 게시물의 당사 관련성 판정 기준
+# 7. flag_follower_rule           팔로워 수 기준과 적용 채널·위젯
+
+write_timing_csv: true
+
+gemini:
+  model: gemini-4-hydrogen
+
+sprinklr:
+  # Optional default for manual Sprinklr export. Times are in Asia/Seoul.
+  # Example: "2026-12-07 00:00:00" through "2026-12-07 23:59:59".
+  start_datetime: null
+  end_datetime: null
+
+country_subsidiary_mapping:
+  metadata:
+    source_excel: country_subsidiary_mapping_review_final.xlsx
+    generated_at_utc: '2026-07-28T07:03:20.624096+00:00'
+    total_country_count: 260
+    assigned_count: 134
+    unassigned_count: 126
+    unassigned_value: UNASSIGNED
+    country_matching_rule: exact_string_match_after_trim
+    country_aliases_applied: false
+    subsidiary_codes_uppercase: true
+  country_to_subsidiary:
+    Argentina: ARGENTINA
+    Bangladesh: BANGLADESH
+    Iran: IRAN
+    Korea: KOREA
+    Colombia: SAMCOL
+    Vietnam: SAVINA
+    Burkina Faso: SCA
+    Democratic Republic of the Congo: SCA
+    Republic of the Congo: SCA
+    Ivory Coast: SCA
+    Cameroon: SCA
+    Guinea: SCA
+    Kenya: SCA
+    Mali: SCA
+    Nigeria: SCA
+    Rwanda: SCA
+    Seychelles: SCA
+    Senegal: SCA
+    Tanzania: SCA
+    Uganda: SCA
+    China: SCIC
+    USA: SEA
+    Albania: SEAD
+    Bosnia and Herzegovina: SEAD
+    Croatia: SEAD
+    Montenegro: SEAD
+    Macedonia: SEAD
+    Serbia: SEAD
+    Slovenia: SEAD
+    Austria: SEAS
+    Switzerland: SEAS
+    Paraguay: SEASA
+    Uruguay: SEASA
+    Australia: SEAU
+    Estonia: SEB
+    Lithuania: SEB
+    Latvia: SEB
+    Belgium: SEBN
+    Luxembourg: SEBN
+    Netherlands: SEBN
+    Canada: SECA
+    Kyrgyzstan: SECE
+    Kazakhstan: SECE
+    Mongolia: SECE
+    Uzbekistan: SECE
+    Bolivia: SECH
+    Chile: SECH
+    Czech Republic: SECZ
+    Slovakia: SECZ
+    Brazil: SEDA
+    Egypt: SEEG
+    France: SEF
+    Germany: SEG
+    Cyprus: SEGR
+    Greece: SEGR
+    Hungary: SEH
+    Hong Kong: SEHK
+    Italy: SEI
+    Spain: SEIB
+    Portugal: SEIB
+    Israel: SEIL
+    Indonesia: SEIN
+    Japan: SEJ
+    Bahamas: SELA
+    Costa Rica: SELA
+    Dominica: SELA
+    Dominican Republic: SELA
+    Ecuador: SELA
+    Guatemala: SELA
+    Honduras: SELA
+    Jamaica: SELA
+    Nicaragua: SELA
+    Panama: SELA
+    El Salvador: SELA
+    Trinidad and Tobago: SELA
+    Iraq: SELV
+    Jordan: SELV
+    Lebanon: SELV
+    Syria: SELV
+    Mexico: SEM
+    Algeria: SEMAG
+    Libya: SEMAG
+    Morocco: SEMAG
+    Tunisia: SEMAG
+    Denmark: SENA
+    Finland: SENA
+    Iceland: SENA
+    Norway: SENA
+    Sweden: SENA
+    Fiji: SENZ
+    New Zealand: SENZ
+    Papua New Guinea: SENZ
+    Afghanistan: SEPAK
+    Pakistan: SEPAK
+    Philippines: SEPCO
+    Poland: SEPOL
+    Peru: SEPR
+    Armenia: SERC
+    Azerbaijan: SERC
+    Georgia: SERC
+    Russia: SERC
+    Bulgaria: SEROM
+    Romania: SEROM
+    Saudi Arabia: SESAR
+    Singapore: SESP
+    Taiwan: SET
+    Turkey: SETK
+    Moldova: SEUC
+    Ukraine: SEUC
+    United Kingdom: SEUK
+    Ireland: SEUK
+    Dubai: SGE
+    United Arab Emirates: SGE
+    Bahrain: SGE
+    Kuwait: SGE
+    Oman: SGE
+    Qatar: SGE
+    India: SIEL
+    Sri Lanka: SIEL
+    Nepal: SIEL
+    Malaysia: SME
+    Angola: SSA
+    Botswana: SSA
+    Belarus: SSA
+    Mauritius: SSA
+    Mozambique: SSA
+    Namibia: SSA
+    South Africa: SSA
+    Zambia: SSA
+    Zimbabwe: SSA
+    Cambodia: TSE
+    Laos: TSE
+    Myanmar: TSE
+    Thailand: TSE
+    Andorra: UNASSIGNED
+    Antigua and Barbuda: UNASSIGNED
+    Barbados: UNASSIGNED
+    Burundi: UNASSIGNED
+    Benin: UNASSIGNED
+    Brunei: UNASSIGNED
+    Bhutan: UNASSIGNED
+    Belize: UNASSIGNED
+    Cuba: UNASSIGNED
+    Cape Verde: UNASSIGNED
+    Djibouti: UNASSIGNED
+    Ethiopia: UNASSIGNED
+    Gabon: UNASSIGNED
+    Grenada: UNASSIGNED
+    Ghana: UNASSIGNED
+    Gambia: UNASSIGNED
+    Equatorial Guinea: UNASSIGNED
+    Guam: UNASSIGNED
+    Guyana: UNASSIGNED
+    Haiti: UNASSIGNED
+    Saint Kitts and Nevis: UNASSIGNED
+    Saint Lucia: UNASSIGNED
+    Liechtenstein: UNASSIGNED
+    Liberia: UNASSIGNED
+    Lesotho: UNASSIGNED
+    Monaco: UNASSIGNED
+    Madagascar: UNASSIGNED
+    Northern Mariana Islands: UNASSIGNED
+    Mauritania: UNASSIGNED
+    Malta: UNASSIGNED
+    Maldives: UNASSIGNED
+    Malawi: UNASSIGNED
+    New Caledonia: UNASSIGNED
+    Niger: UNASSIGNED
+    French Polynesia: UNASSIGNED
+    Sudan: UNASSIGNED
+    Sierra Leone: UNASSIGNED
+    San Marino: UNASSIGNED
+    Somalia: UNASSIGNED
+    Suriname: UNASSIGNED
+    Swaziland: UNASSIGNED
+    Chad: UNASSIGNED
+    Togo: UNASSIGNED
+    Tajikistan: UNASSIGNED
+    Turkmenistan: UNASSIGNED
+    Saint Vincent and the Grenadines: UNASSIGNED
+    Venezuela: UNASSIGNED
+    Yemen: UNASSIGNED
+    Timor-Leste: UNASSIGNED
+    Sao Tome and Principe: UNASSIGNED
+    Comoros (the): UNASSIGNED
+    Cook Islands (the): UNASSIGNED
+    Guinea-Bissau: UNASSIGNED
+    Kiribati: UNASSIGNED
+    Marshall Islands (the): UNASSIGNED
+    Micronesia (Federated States of): UNASSIGNED
+    Solomon Islands: UNASSIGNED
+    Eritrea: UNASSIGNED
+    Samoa: UNASSIGNED
+    Tonga: UNASSIGNED
+    Central African Republic (the): UNASSIGNED
+    Saint Pierre and Miquelon: UNASSIGNED
+    Vanuatu: UNASSIGNED
+    Comoros: UNASSIGNED
+    Puerto Rico: UNASSIGNED
+    North Korea: UNASSIGNED
+    Bermuda: UNASSIGNED
+    Central African Republic: UNASSIGNED
+    Palestinian Territory: UNASSIGNED
+    Tuvalu: UNASSIGNED
+    Curacao: UNASSIGNED
+    Reunion: UNASSIGNED
+    French Guiana: UNASSIGNED
+    Tokelau: UNASSIGNED
+    Isle of Man: UNASSIGNED
+    East Timor: UNASSIGNED
+    Saint Barthelemy: UNASSIGNED
+    Saint Martin: UNASSIGNED
+    Anguilla: UNASSIGNED
+    Cayman Islands: UNASSIGNED
+    Guadeloupe: UNASSIGNED
+    Cocos Islands: UNASSIGNED
+    Guernsey: UNASSIGNED
+    Niue: UNASSIGNED
+    Western Sahara: UNASSIGNED
+    Saint Helena: UNASSIGNED
+    Micronesia: UNASSIGNED
+    Kosovo: UNASSIGNED
+    Marshall Islands: UNASSIGNED
+    Macao: UNASSIGNED
+    Martinique: UNASSIGNED
+    Antarctica: UNASSIGNED
+    British Indian Ocean Territory: UNASSIGNED
+    Nauru: UNASSIGNED
+    Greenland: UNASSIGNED
+    South Sudan: UNASSIGNED
+    Bonaire: UNASSIGNED
+    Wallis and Futuna: UNASSIGNED
+    Aruba: UNASSIGNED
+    Pitcairn: UNASSIGNED
+    Turks and Caicos Islands: UNASSIGNED
+    Vatican: UNASSIGNED
+    British Virgin Islands: UNASSIGNED
+    American Samoa: UNASSIGNED
+    Sint Maarten: UNASSIGNED
+    Mayotte: UNASSIGNED
+    Netherlands Antilles: UNASSIGNED
+    Cook Islands: UNASSIGNED
+    Jersey: UNASSIGNED
+    Serbia and Montenegro: UNASSIGNED
+    Faroe Islands: UNASSIGNED
+    Gibraltar: UNASSIGNED
+    Montserrat: UNASSIGNED
+    U.S. Virgin Islands: UNASSIGNED
+    Christmas Island: UNASSIGNED
+    South Georgia and the South Sandwich Islands: UNASSIGNED
+    Palau: UNASSIGNED
+    Svalbard and Jan Mayen: UNASSIGNED
+    United States Minor Outlying Islands: UNASSIGNED
+    Bouvet Island: UNASSIGNED
+    Falkland Islands: UNASSIGNED
+    French Southern Territories: UNASSIGNED
+    Heard Island and McDonald Islands: UNASSIGNED
+    Norfolk Island: UNASSIGNED
+    Aland Islands: UNASSIGNED
+    Unknown: UNASSIGNED
+  assigned_countries:
+  - Argentina
+  - Bangladesh
+  - Iran
+  - Korea
+  - Colombia
+  - Vietnam
+  - Burkina Faso
+  - Democratic Republic of the Congo
+  - Republic of the Congo
+  - Ivory Coast
+  - Cameroon
+  - Guinea
+  - Kenya
+  - Mali
+  - Nigeria
+  - Rwanda
+  - Seychelles
+  - Senegal
+  - Tanzania
+  - Uganda
+  - China
+  - United States
+  - Albania
+  - Bosnia and Herzegovina
+  - Croatia
+  - Montenegro
+  - Macedonia
+  - Serbia
+  - Slovenia
+  - Austria
+  - Switzerland
+  - Paraguay
+  - Uruguay
+  - Australia
+  - Estonia
+  - Lithuania
+  - Latvia
+  - Belgium
+  - Luxembourg
+  - Netherlands
+  - Canada
+  - Kyrgyzstan
+  - Kazakhstan
+  - Mongolia
+  - Uzbekistan
+  - Bolivia
+  - Chile
+  - Czech Republic
+  - Slovakia
+  - Brazil
+  - Egypt
+  - France
+  - Germany
+  - Cyprus
+  - Greece
+  - Hungary
+  - Hong Kong
+  - Italy
+  - Spain
+  - Portugal
+  - Israel
+  - Indonesia
+  - Japan
+  - Bahamas
+  - Costa Rica
+  - Dominica
+  - Dominican Republic
+  - Ecuador
+  - Guatemala
+  - Honduras
+  - Jamaica
+  - Nicaragua
+  - Panama
+  - El Salvador
+  - Trinidad and Tobago
+  - Iraq
+  - Jordan
+  - Lebanon
+  - Syria
+  - Mexico
+  - Algeria
+  - Libya
+  - Morocco
+  - Tunisia
+  - Denmark
+  - Finland
+  - Iceland
+  - Norway
+  - Sweden
+  - Fiji
+  - New Zealand
+  - Papua New Guinea
+  - Afghanistan
+  - Pakistan
+  - Philippines
+  - Poland
+  - Peru
+  - Armenia
+  - Azerbaijan
+  - Georgia
+  - Russia
+  - Bulgaria
+  - Romania
+  - Saudi Arabia
+  - Singapore
+  - Taiwan
+  - Turkey
+  - Moldova
+  - Ukraine
+  - United Kingdom
+  - Ireland
+  - Dubai
+  - United Arab Emirates
+  - Bahrain
+  - Kuwait
+  - Oman
+  - Qatar
+  - India
+  - Sri Lanka
+  - Nepal
+  - Malaysia
+  - Angola
+  - Botswana
+  - Belarus
+  - Mauritius
+  - Mozambique
+  - Namibia
+  - South Africa
+  - Zambia
+  - Zimbabwe
+  - Cambodia
+  - Laos
+  - Myanmar
+  - Thailand
+  unassigned_countries:
+  - Andorra
+  - Antigua and Barbuda
+  - Barbados
+  - Burundi
+  - Benin
+  - Brunei
+  - Bhutan
+  - Belize
+  - Cuba
+  - Cape Verde
+  - Djibouti
+  - Ethiopia
+  - Gabon
+  - Grenada
+  - Ghana
+  - Gambia
+  - Equatorial Guinea
+  - Guam
+  - Guyana
+  - Haiti
+  - Saint Kitts and Nevis
+  - Saint Lucia
+  - Liechtenstein
+  - Liberia
+  - Lesotho
+  - Monaco
+  - Madagascar
+  - Northern Mariana Islands
+  - Mauritania
+  - Malta
+  - Maldives
+  - Malawi
+  - New Caledonia
+  - Niger
+  - French Polynesia
+  - Sudan
+  - Sierra Leone
+  - San Marino
+  - Somalia
+  - Suriname
+  - Swaziland
+  - Chad
+  - Togo
+  - Tajikistan
+  - Turkmenistan
+  - Saint Vincent and the Grenadines
+  - Venezuela
+  - Yemen
+  - Timor-Leste
+  - Sao Tome and Principe
+  - Comoros (the)
+  - Cook Islands (the)
+  - Guinea-Bissau
+  - Kiribati
+  - Marshall Islands (the)
+  - Micronesia (Federated States of)
+  - Solomon Islands
+  - Eritrea
+  - Samoa
+  - Tonga
+  - Central African Republic (the)
+  - Saint Pierre and Miquelon
+  - Vanuatu
+  - Comoros
+  - Puerto Rico
+  - North Korea
+  - Bermuda
+  - Central African Republic
+  - Palestinian Territory
+  - Tuvalu
+  - Curacao
+  - Reunion
+  - French Guiana
+  - Tokelau
+  - Isle of Man
+  - East Timor
+  - Saint Barthelemy
+  - Saint Martin
+  - Anguilla
+  - Cayman Islands
+  - Guadeloupe
+  - Cocos Islands
+  - Guernsey
+  - Niue
+  - Western Sahara
+  - Saint Helena
+  - Micronesia
+  - Kosovo
+  - Marshall Islands
+  - Macao
+  - Martinique
+  - Antarctica
+  - British Indian Ocean Territory
+  - Nauru
+  - Greenland
+  - South Sudan
+  - Bonaire
+  - Wallis and Futuna
+  - Aruba
+  - Pitcairn
+  - Turks and Caicos Islands
+  - Vatican
+  - British Virgin Islands
+  - American Samoa
+  - Sint Maarten
+  - Mayotte
+  - Netherlands Antilles
+  - Cook Islands
+  - Jersey
+  - Serbia and Montenegro
+  - Faroe Islands
+  - Gibraltar
+  - Montserrat
+  - U.S. Virgin Islands
+  - Christmas Island
+  - South Georgia and the South Sandwich Islands
+  - Palau
+  - Svalbard and Jan Mayen
+  - United States Minor Outlying Islands
+  - Bouvet Island
+  - Falkland Islands
+  - French Southern Territories
+  - Heard Island and McDonald Islands
+  - Norfolk Island
+  - Aland Islands
+  - Unknown
+
+flag_product_scope:
+  # Flagging Gate A — 전략법인 비모바일 scope 사전 (태스크 2)
+  #
+  # 매칭 규칙 (flagging/scope_gate.py)
+  #   - 대소문자 무시, NFKC 정규화 후 비교
+  #   - 영문/숫자로 시작·끝나는 용어는 단어 경계를 적용한다.
+  #       "TV"  -> "Molotov"의 tv, "TV5"는 불일치 / "TV를", "#TV", "Samsung_TV"는 일치
+  #     한글·일본어 등 비라틴 문자는 경계로 취급한다(조사가 붙어도 일치).
+  #   - 용어 안의 공백은 공백/-/_/. 0개 이상으로 매칭한다.
+  #       "Smart Switch" = SmartSwitch = Smart_Switch = #Smart-Switch
+  #   - "re:" 접두어를 붙이면 정규식을 그대로 쓴다(경계 자동 적용 안 함).
+  #
+  # 판정 흐름
+  #   비모바일 용어 없음                        -> KEEP
+  #   비모바일 용어 + mobile_strong            -> KEEP  (규칙만 기록)
+  #   비모바일 용어 + mobile_weak만            -> FLAG  (Gemini 호출 안 함)
+  #   비모바일 용어 + 모바일 신호 없음          -> Gemini 텍스트 판정
+  #       NON_MOBILE_ONLY + 원문 근거 검증 통과 -> DROP
+  #       그 외(MOBILE_RELATED / UNCLEAR / 오류) -> FLAG
+  #
+  # 사전은 "DROP을 막는 쪽"에 넉넉하게, "DROP을 만드는 쪽"에 좁게 유지한다.
+  # (애매하면 포함 / 누락률 1순위)
+
+  # ---------------------------------------------------------------------------
+  # 제외 사전 (비모바일)
+  # ---------------------------------------------------------------------------
+  nonmobile:
+    - family: TV
+      terms:
+        - TV
+        - Samsung TV   # SamsungTV 해시태그처럼 붙여 쓴 표기(경계 규칙 때문에 TV만으로는 불일치)
+        - 텔레비전
+        - テレビ
+        - 电视
+        - télévision
+        - televisor
+        - Fernseher
+        # 아래는 제안 항목 — 검토 후 삭제/유지
+        - Neo QLED
+        - QLED
+        - OLED
+        - The Frame
+        - Crystal UHD
+        - Micro LED
+
+    - family: Odyssey
+      terms:
+        - Odyssey
+        - Samsung Odyssey
+
+    - family: Soundbar
+      terms:
+        - Soundbar
+        - Samsung Soundbar
+        - Sound bar
+        - 사운드바
+
+    - family: JBL
+      terms:
+        - JBL
+
+    - family: SmartSwitch
+      terms:
+        - Smart Switch
+        - 스마트 스위치
+        - スマートスイッチ
+
+    - family: SamsungCare+
+      terms:
+        - Samsung Care+
+        - Samsung Care Plus
+        - 삼성케어플러스
+        - 삼성케어+
+
+    - family: Bespoke
+      terms:
+        - Bespoke
+        - Samsung Bespoke
+        - 비스포크
+
+  # ---------------------------------------------------------------------------
+  # 포함 사전 (모바일 신호) — 강: 있으면 DROP 불가이고 KEEP
+  # Galaxy 폰·Watch·Buds·Ring·Tab·Fold/Flip 등. (Watch/Buds 포함은 확정 사항)
+  # ---------------------------------------------------------------------------
+  mobile_strong:
+    terms:
+      - Galaxy
+      - 갤럭시
+      - ギャラクシー
+      - Buds
+      - 버즈
+      - One UI
+      - Unpacked
+      - 언팩
+      - Galaxy AI
+      - Circle to Search
+      - re:(?<![0-9A-Za-z])Z[\s\-_.]*(?:Fold|Flip)(?![A-Za-z])
+      - re:(?<![0-9A-Za-z])(?:Fold|Flip)[\s\-_.]*\d{1,2}(?![0-9A-Za-z])
+      - re:(?<![0-9A-Za-z])S[\s\-_.]?\d{2}(?:[\s\-_.]?(?:Ultra|FE|Edge|\+))?(?![0-9A-Za-z])
+      - 폴드
+      - 플립
+
+  # ---------------------------------------------------------------------------
+  # 포함 사전 (모바일 신호) — 약: 일반어. 있으면 DROP 불가이고 FLAG
+  # ("Dein Phone, deine Size" 같은 폰 게시물이 비모바일 해시태그에 오탐되는 경우 보호)
+  # ---------------------------------------------------------------------------
+  mobile_weak:
+    terms:
+      - phone
+      - smartphone
+      - 폰
+      - 스마트폰
+      - 휴대폰
+      - 핸드폰
+      - Handy
+      - téléphone
+      - teléfono
+      - telefone
+      - celular
+      - スマホ
+      - スマートフォン
+      - 携帯
+      - 手机
+      - ponsel
+      - điện thoại
+      - هاتف
+      - موبايل
+
+flag_partner_scope:
+  # Flagging Gate — 파트너 위젯 당사(Samsung 전체) 무관 게시물 (태스크 1, 1차)
+  #
+  # 매칭 규칙 (flagging/partner_gate.py)
+  #   - NFKC 정규화 후 대소문자 무시
+  #   - "re:" 접두어: 정규식을 그대로 사용(경계 없음 = 부분 문자열). 붙여 쓴 해시태그
+  #     (#GalaxyZFold8, #SamsungTV)와 한국어 조사(삼성전자가)를 잡기 위해 핵심 브랜드는 이 방식을 쓴다.
+  #   - 그 외 용어: 영문/숫자로 시작·끝나면 단어 경계를 적용(Knox가 Knoxville에 걸리지 않게),
+  #     비라틴 문자는 부분 문자열 일치. 공백은 공백/-/_/. 0개 이상으로 매칭.
+  #
+  # 판정 흐름
+  #   당사 키워드 히트                          -> KEEP (규칙만 기록)
+  #   키워드 없음 + 본문이 너무 짧음             -> FLAG
+  #   키워드 없음 + 본문 있음 + llm_drop_channels 밖 -> FLAG (LLM 호출 없음)
+  #   키워드 없음 + 본문 있음 + llm_drop_channels 안 -> Gemini 텍스트 판정
+  #       UNRELATED_TO_SAMSUNG + 근거 검증 통과  -> DROP
+  #       그 외 / Gemini 실패 / --no-llm        -> FLAG
+  #
+  # 사전은 "DROP을 막는 쪽"에 넉넉하게 유지한다. (애매하면 포함 / 누락률 1순위)
+  # 범위는 "Samsung 전체"(모바일 한정 아님). 이 사전에 걸리면 무조건 KEEP이므로 넓을수록 안전하다.
+
+  # 'source_widget' 값이 이 접두어로 시작하는 Raw Data_원문 행에만 적용한다.
+  widgets:
+    - "3."
+
+  # 키워드가 없을 때 Gemini 텍스트 판정으로 DROP할 수 있는 채널('snType column' 값, 대문자).
+  # 그 외 채널(IG / YT / TT)은 본문이 약하고 영상·이미지에 삼성이 나올 수 있어서(예: 본문에 삼성이
+  # 없는데 수기 검수에서 남긴 Singtel YT 영상) LLM을 호출하지 않고 FLAG한다. (누락률 1순위)
+  llm_drop_channels:
+    - TWITTER
+
+  # 본문이 이 길이(URL·공백 제외) 미만이면 LLM에 보내지 않고 FLAG한다.
+  min_text_chars: 3
+
+  samsung_terms:
+    # 핵심 브랜드: 부분 문자열(해시태그, 조사 포함)
+    - "re:samsung"
+    - "re:galaxy"
+    - "re:삼성"
+    - "re:갤럭시"
+    - "re:サムスン"
+    - "re:ギャラクシー"
+    - "re:三星"
+    - "re:盖乐世"
+    - "re:蓋樂世"
+    # Samsung 다국어 표기
+    - ซัมซุง
+    - سامسونج
+    - سامسونغ
+    - سامسونگ
+    - سامسونك
+    - Самсунг
+    - सैमसंग
+    - सॅमसंग
+    - सामसुङ
+    - Σάμσουνγκ
+    - סמסונג
+    - স্যামসাং
+    - சாம்சங்
+    - శాంసంగ్
+    - സാംസങ്
+    - ಸ್ಯಾಮ್‌ಸಂಗ್
+    - સેમસંગ
+    - ਸੈਮਸੰਗ
+    - სამსუნგი
+    - Սամսունգ
+    - សាមសុង
+    - ဆမ်ဆောင်း
+    # Galaxy 다국어 표기
+    - กาแล็กซี่
+    - กาแลคซี่
+    - กาแล็คซี่
+    - جالاكسي
+    - غالاكسي
+    - جلاكسي
+    - گلکسی
+    - گیلکسی
+    - Галакси
+    - गैलेक्सी
+    - Γκάλαξι
+    - גלקסי
+    - গ্যালাক্সি
+    - கேலக்ஸி
+    - గెలాక్సీ
+    - ഗാലക്സി
+    - ಗ್ಯಾಲಕ್ಸಿ
+    - ગેલેક્સી
+    # 폴더블: 브랜드명 없이 쓰이는 표기
+    - "re:z[\\s\\-_.]*(?:fold|flip)"
+    - "re:(?<![0-9a-z])(?:fold|flip)[\\s\\-_.]*[5-9](?![0-9a-z])"
+    - WhatTheFold
+    # 브랜드명이 본문에 없는 삼성 제품·서비스
+    - One UI
+    - Bixby
+    - SmartThings
+    - Exynos
+    - Knox
+    - Tizen
+    - Circle to Search
+    - QLED
+    - Neo QLED
+    - Micro RGB
+    - Micro LED
+    - Bespoke
+    - 비스포크
+    - Family Hub
+    - Eclipsa
+    - Vision AI
+    - Ballie
+
+flag_follower_rule:
+  # Flagging Gate — 팔로워/구독자 기준 (Conversation Stream)
+  #
+  # 판정 (flagging/follower_gate.py)
+  #   기준 위젯 + 기준 채널이 아니면                -> 해당 없음 (KEEP, 규칙 없음)
+  #   팔로워/구독자 >= threshold                    -> KEEP (규칙 없음)
+  #   0 < 팔로워/구독자 < threshold                 -> DROP
+  #   0 / 빈 값 / 숫자가 아님 / 프로필 없음          -> FLAG  (DROP하지 않음)
+  #
+  # 0을 FLAG로 두는 이유: Sprinklr sender_profile.followers가 위젯의 "0-500" 구간 계정뿐 아니라
+  # 큰 계정(예: apple, Verizon)에도 0을 돌려준다. 0은 "작다"가 아니라 "모름"으로 취급한다.
+  # (애매하면 포함 / 누락률 1순위)
+
+  threshold: 100000
+
+  # Raw Data_원문 시트의 'snType column' 값 (대문자)
+  channels:
+    - TWITTER
+    - INSTAGRAM
+    - YOUTUBE
+
+  # 'source_widget' 값이 이 접두어로 시작하는 행에만 적용한다.
+  # 확인 전: 표(기준표)상 팔로워 100K 기준은 Conversation Stream에만 있는데, 1.2 Reply / 1.3 Repost
+  # 까지 적용하는지는 위젯 확인 후 결정. 좁게 시작해 DROP이 늘어나지 않게 한다.
+  widgets:
+    - "1.1."

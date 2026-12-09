@@ -23,6 +23,12 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from dotenv import load_dotenv
 
+from pipeline_management.settings import (
+    PIPELINE_CONFIG_PATH,
+    default_gemini_model,
+    load_config_section,
+)
+
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
     checkpoint_json_path,
@@ -48,18 +54,12 @@ load_dotenv(
 
 OUTPUT_DIR = BASE_DIR / "output"
 PROMPTS_DIR = BASE_DIR / "prompts"
-CONFIG_DIR = BASE_DIR / "config"
 
 ENV_INPUT_DATE = "LOCAL_CAMPAIGN_INPUT_DATE"
 ENV_RUN_NUMBER = "LOCAL_CAMPAIGN_RUN_NUMBER"
 ENV_OUTPUT_DIR = "LOCAL_CAMPAIGN_OUTPUT_DIR"
 
-DEFAULT_COUNTRY_SUBSIDIARY_MAPPING_FILENAME = (
-    "country_subsidiary_mapping.json"
-)
-DEFAULT_COUNTRY_SUBSIDIARY_MAPPING_PATH = (
-    CONFIG_DIR / DEFAULT_COUNTRY_SUBSIDIARY_MAPPING_FILENAME
-)
+DEFAULT_COUNTRY_SUBSIDIARY_MAPPING_PATH = PIPELINE_CONFIG_PATH
 EXPECTED_COUNTRY_MAPPING_COUNT = int(
     os.getenv("EXPECTED_COUNTRY_MAPPING_COUNT", "260")
 )
@@ -186,10 +186,7 @@ GOOGLE_SERVICE_ACCOUNT_FILE = (
 GOOGLE_CLOUD_PLATFORM_SCOPE = (
     "https://www.googleapis.com/auth/cloud-platform"
 )
-GEMINI_MODEL = os.getenv(
-    "GEMINI_MODEL",
-    "gemini-3.8-flash",
-)
+GEMINI_MODEL = os.getenv("GEMINI_MODEL") or default_gemini_model()
 
 TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.1"))
 MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "4096"))
@@ -1374,15 +1371,18 @@ def load_country_subsidiary_mapping(
             f"{mapping_path}"
         )
 
-    try:
-        payload = json.loads(
-            mapping_path.read_text(encoding="utf-8-sig")
-        )
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            "Country–Subsidiary 매핑 JSON 문법이 올바르지 않습니다: "
-            f"{mapping_path}"
-        ) from exc
+    if mapping_path.suffix.lower() in {".yaml", ".yml"}:
+        payload = load_config_section("country_subsidiary_mapping", mapping_path)
+    else:
+        try:
+            payload = json.loads(
+                mapping_path.read_text(encoding="utf-8-sig")
+            )
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                "Country–Subsidiary 매핑 JSON 문법이 올바르지 않습니다: "
+                f"{mapping_path}"
+            ) from exc
 
     if not isinstance(payload, dict):
         raise ValueError("Country–Subsidiary JSON 최상위 값은 object여야 합니다.")
@@ -4700,8 +4700,8 @@ def parse_args() -> argparse.Namespace:
         "--country-mapping-file",
         type=Path,
         help=(
-            "Country-Subsidiary 매핑 JSON 경로. 미지정 시 "
-            "config/country_subsidiary_mapping.json 사용"
+            "Country-Subsidiary 매핑 YAML 또는 JSON 경로. 미지정 시 "
+            "config.yaml의 매핑 사용"
         ),
     )
     parser.add_argument(
@@ -4709,7 +4709,7 @@ def parse_args() -> argparse.Namespace:
         type=str,
         help=(
             "사용할 Gemini 모델 ID. 미지정 시 GEMINI_MODEL 환경변수 또는 "
-            "기본값 gemini-3.8-flash 사용"
+            "config.yaml의 gemini.model 사용"
         ),
     )
     parser.add_argument(

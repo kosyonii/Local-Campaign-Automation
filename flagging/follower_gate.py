@@ -1,6 +1,6 @@
 """Gate — 팔로워/구독자 기준 (Conversation Stream, X / IG / YT).
 
-대상: 'Raw Data_원문' 시트 중 config/flag_follower_rule.yaml의 widgets 접두어에 맞는 행.
+대상: 'Raw Data_원문' 시트 중 config.yaml의 flag_follower_rule의 widgets 접두어에 맞는 행.
 판정 규칙은 config 머리말과 같다. 값이 0이거나 비었으면 DROP하지 않고 FLAG한다.
 """
 
@@ -11,12 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
+from pipeline_management.settings import PIPELINE_CONFIG_PATH, load_flagging_rule
 
 from .schema import RAW_SHEET_ORIGINAL, GateContext, GateOutcome, RawRow, Verdict
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_FOLLOWER_CONFIG_PATH = BASE_DIR / "config" / "flag_follower_rule.yaml"
+DEFAULT_FOLLOWER_CONFIG_PATH = PIPELINE_CONFIG_PATH
 
 WIDGET_FIELD = "source_widget"
 CHANNEL_FIELD = "snType column"
@@ -35,7 +34,7 @@ class FollowerRule:
 
 
 def load_follower_rule(path: Path) -> FollowerRule:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    data = load_flagging_rule("flag_follower_rule", Path(path))
 
     threshold = data.get("threshold")
     channels = data.get("channels")

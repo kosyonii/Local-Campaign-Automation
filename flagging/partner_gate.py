@@ -1,8 +1,8 @@
 """Gate — 파트너 위젯 당사(Samsung 전체) 무관 게시물 (태스크 1, 1차).
 
-대상: 'Raw Data_원문' 시트 중 config/flag_partner_scope.yaml의 widgets 접두어에 맞는 행(3. Partner ...).
+대상: 'Raw Data_원문' 시트 중 config.yaml의 flag_partner_scope의 widgets 접두어에 맞는 행(3. Partner ...).
 
-판정 (config/flag_partner_scope.yaml 머리말과 같은 흐름)
+판정 (config.yaml의 flag_partner_scope 머리말과 같은 흐름)
     당사 키워드 히트                           -> KEEP (규칙만 기록, 감사용)
     키워드 없음 + 본문이 너무 짧음              -> FLAG
     키워드 없음 + 본문 있음 + llm_drop_channels 밖(IG/YT/TT) -> FLAG (LLM 호출 없음)
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-import yaml
+from pipeline_management.settings import PIPELINE_CONFIG_PATH, load_flagging_rule
 
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
@@ -56,7 +56,7 @@ from .scope_gate import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_PARTNER_CONFIG_PATH = BASE_DIR / "config" / "flag_partner_scope.yaml"
+DEFAULT_PARTNER_CONFIG_PATH = PIPELINE_CONFIG_PATH
 DEFAULT_PARTNER_PROMPT_PATH = BASE_DIR / "prompts" / "flag_partner_system_prompt.txt"
 
 CHECKPOINT_TAG = "flag_partner"
@@ -117,7 +117,7 @@ class PartnerConfig:
 
 
 def load_partner_config(path: Path) -> PartnerConfig:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    data = load_flagging_rule("flag_partner_scope", Path(path))
 
     widgets = data.get("widgets")
     terms = data.get("samsung_terms")
