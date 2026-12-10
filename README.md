@@ -109,7 +109,7 @@ SPRINKLR_ACCESS_TOKEN=여기에_토큰
 
 #### 2-5. 소셜 채널 로그인 (최초 1회)
 
-X, Facebook 댓글 수집은 이 PC 전용 Edge 프로필(`.x_edge_browser_profile`, `.fb_browser_profile` 등)에 로그인한 세션을 씁니다. 이 폴더는 PC마다 따로 만들어지며 git으로 공유되지 않습니다.
+Facebook 댓글 수집은 이 PC 전용 Edge 프로필(`.fb_browser_profile`)에 로그인한 세션을 씁니다. 이 폴더는 PC마다 따로 만들어지며 git으로 공유되지 않습니다. X 댓글 링크는 로컬과 Cloud Run 모두 Sprinklr API로 조회하므로 Edge 로그인이 필요 없습니다.
 
 1. 파이프라인 실행 중 로그인이 필요하면 Edge 창이 **자동으로 열립니다.**
 2. 열린 창에서 해당 계정으로 로그인합니다.
@@ -247,7 +247,7 @@ pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을
 | `.ps1` 실행 정책 오류 | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | Sprinklr 401/403 | `.env`의 키와 토큰 값, 만료 여부를 담당자에게 확인 |
 | Gemini 401/403 | `GEMINI_API_KEY` 값과 해당 키의 API 사용 권한을 확인 |
-| X/FB 수집이 계속 실패 | 열린 Edge에서 로그인 후 창을 닫았는지 확인. 같은 프로필의 Edge가 이미 열려 있으면 먼저 닫기 |
+| Facebook 댓글 수집이 계속 실패 | 열린 Edge에서 로그인 후 창을 닫았는지 확인. 같은 프로필의 Edge가 이미 열려 있으면 먼저 닫기 |
 | IG 미디어 다운로드 실패가 많음 | `.instagram_cookies.txt` 유효 여부 확인 |
 | 메모리 부족으로 프로세스가 종료됨 | Edge, VS Code 등을 정리하고 5장의 방법으로 이어서 실행 |
 

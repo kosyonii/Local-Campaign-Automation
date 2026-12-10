@@ -1,9 +1,12 @@
 from types import SimpleNamespace
 
+import pytest
+
 from data_collection import comment_extractor, sprinklr_x_replies
 
 
-def test_cloud_x_lookup_skips_author_and_writes_reply(monkeypatch):
+@pytest.mark.parametrize("interactive_login", [True, False], ids=["local", "cloud"])
+def test_x_lookup_skips_author_and_writes_reply(monkeypatch, interactive_login):
     parent = "2129772940178932100"
     pages = []
 
@@ -23,7 +26,7 @@ def test_cloud_x_lookup_skips_author_and_writes_reply(monkeypatch):
             "data": {"headings": ["PERMALINK_2"], "rows": rows, "hasMore": page == 0},
         })
 
-    monkeypatch.setattr(comment_extractor, "INTERACTIVE_LOGIN", False)
+    monkeypatch.setattr(comment_extractor, "INTERACTIVE_LOGIN", interactive_login)
     monkeypatch.setattr(sprinklr_x_replies, "fetch_sprinklr_data_with_retry", fetch)
     post_url = f"https://x.com/SamsungJPN/status/{parent}"
     cell = comment_extractor.build_url_cell_value(
