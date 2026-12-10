@@ -251,7 +251,7 @@ def main() -> int:
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
             client = create_slack_client(token)
-            text = f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n{period}\n{type(exc).__name__}"
+            text = f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n수집 대상일: {period}\n{type(exc).__name__}"
             for_each_recipient(
                 recipients,
                 lambda recipient: client.chat_postMessage(
@@ -261,7 +261,7 @@ def main() -> int:
             )
             raise
         state = "실행 실패. 확인 필요" if failed else "생성 완료. 수집 결과 확인"
-        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n{period}"
+        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n수집 대상일: {period}"
         if failed:
             summary += f"\n{notes[-1]}"
         bucket.blob(f"{state_path}/manifest.json").upload_from_string(
