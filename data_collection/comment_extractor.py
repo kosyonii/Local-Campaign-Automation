@@ -33,6 +33,7 @@ import html
 import json
 import logging
 import os
+import random
 import re
 import subprocess
 import threading
@@ -503,6 +504,20 @@ def _youtube_video_id_from_url(
     return None
 
 
+# 최초 요청 이후 추가로 재시도하는 횟수. 일시 오류에만 적용한다.
+YOUTUBE_API_MAX_RETRIES = 3
+YOUTUBE_API_RETRY_BASE_SECONDS = 1.0
+# quotaExceeded(일일 쿼터 소진), keyInvalid, commentsDisabled 등은
+# 같은 요청이 계속 실패하므로 재시도하지 않는다.
+_YOUTUBE_API_RETRYABLE_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+
+
+class YouTubeDataAPIError(RuntimeError):
+    def __init__(self, message: str, reasons: list[str]) -> None:
+        super().__init__(message)
+        self.reasons = reasons
+
+
 def _fetch_youtube_data(
     resource: str, api_key: str, **params: str | int
 ) -> dict[str, Any]:
@@ -510,17 +525,38 @@ def _fetch_youtube_data(
         f"https://youtube.googleapis.com/youtube/v3/{resource}?{urlencode(params)}",
         headers={"X-Goog-Api-Key": api_key},
     )
-    try:
-        with urlopen(request, timeout=20) as response:
-            return json.load(response)
-    except HTTPError as exc:
+    for attempt in range(YOUTUBE_API_MAX_RETRIES + 1):
         try:
-            details = json.load(exc).get("error", {}).get("errors", [])
-        except (ValueError, OSError):
-            details = []
-        reasons = [item["reason"] for item in details if item.get("reason")]
-        reason = ", ".join(reasons) or "unknown"
-        raise RuntimeError(f"YouTube Data API {resource}: HTTP {exc.code} ({reason})") from None
+            with urlopen(request, timeout=20) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            try:
+                details = json.load(exc).get("error", {}).get("errors", [])
+            except (ValueError, OSError):
+                details = []
+            reasons = [item["reason"] for item in details if item.get("reason")]
+            retryable = (
+                exc.code == 429
+                or exc.code >= 500
+                or bool(_YOUTUBE_API_RETRYABLE_REASONS.intersection(reasons))
+            )
+            if not retryable or attempt >= YOUTUBE_API_MAX_RETRIES:
+                reason = ", ".join(reasons) or "unknown"
+                raise YouTubeDataAPIError(
+                    f"YouTube Data API {resource}: HTTP {exc.code} ({reason})",
+                    reasons,
+                ) from None
+        except OSError as exc:
+            # 타임아웃, 연결 끊김 등 네트워크 오류(HTTPError는 위에서 먼저 처리).
+            if attempt >= YOUTUBE_API_MAX_RETRIES:
+                raise RuntimeError(
+                    f"YouTube Data API {resource}: {type(exc).__name__}: {exc}"
+                ) from None
+        # 병렬 prefetch 워커가 동시에 재시도하지 않도록 jitter를 둔다.
+        time.sleep(
+            YOUTUBE_API_RETRY_BASE_SECONDS * 2**attempt * random.uniform(0.5, 1.5)
+        )
+    raise AssertionError("unreachable")
 
 
 def extract_youtube_comment_url(post_url: str) -> str | None:
@@ -543,10 +579,16 @@ def extract_youtube_comment_url(post_url: str) -> str | None:
     if not owner:
         return None
 
-    threads = _fetch_youtube_data(
-        "commentThreads", api_key, part="snippet", videoId=video_id,
-        maxResults=50, order="relevance", textFormat="plainText",
-    )
+    try:
+        threads = _fetch_youtube_data(
+            "commentThreads", api_key, part="snippet", videoId=video_id,
+            maxResults=50, order="relevance", textFormat="plainText",
+        )
+    except YouTubeDataAPIError as exc:
+        # 댓글이 막힌 영상은 오류가 아니라 "댓글 없음"이다.
+        if "commentsDisabled" in exc.reasons:
+            return None
+        raise
     for thread in threads["items"]:
         comment = thread["snippet"]["topLevelComment"]
         author = comment["snippet"].get("authorChannelId", {}).get("value")

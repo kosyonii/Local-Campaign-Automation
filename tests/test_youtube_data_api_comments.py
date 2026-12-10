@@ -45,3 +45,68 @@ def test_youtube_reaction_uses_data_api_and_selects_external_comment(monkeypatch
 
     assert requests == ["videos", "commentThreads"]
     assert sheet["B2"].value == f"{post_url}\nhttps://www.youtube.com/watch?v={video_id}&lc=external"
+
+
+def _http_error(code, reason=None):
+    from urllib.error import HTTPError
+
+    body = {"error": {"errors": [{"reason": reason}] if reason else []}}
+    return HTTPError("https://example", code, "err", {}, io.BytesIO(json.dumps(body).encode()))
+
+
+def _scripted_urlopen(outcomes, calls):
+    def open_api(request, *, timeout):
+        calls.append(1)
+        outcome = outcomes[min(len(calls) - 1, len(outcomes) - 1)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return io.BytesIO(json.dumps(outcome).encode())
+
+    return open_api
+
+
+def test_youtube_api_retries_transient_errors_then_succeeds(monkeypatch):
+    calls = []
+    outcomes = [_http_error(503), TimeoutError("timed out"), _http_error(403, "rateLimitExceeded"), {"items": []}]
+    monkeypatch.setattr(comment_extractor, "urlopen", _scripted_urlopen(outcomes, calls))
+    monkeypatch.setattr(comment_extractor.time, "sleep", lambda _: None)
+
+    assert comment_extractor._fetch_youtube_data("videos", "k", id="x") == {"items": []}
+    assert len(calls) == 4
+
+
+def test_youtube_api_does_not_retry_permanent_errors(monkeypatch):
+    import pytest
+
+    for code, reason in [(403, "quotaExceeded"), (403, "commentsDisabled"), (400, "keyInvalid")]:
+        calls = []
+        monkeypatch.setattr(comment_extractor, "urlopen", _scripted_urlopen([_http_error(code, reason)], calls))
+        monkeypatch.setattr(comment_extractor.time, "sleep", lambda _: None)
+        with pytest.raises(RuntimeError, match=reason):
+            comment_extractor._fetch_youtube_data("videos", "k", id="x")
+        assert len(calls) == 1
+
+
+def test_youtube_api_gives_up_after_max_retries(monkeypatch):
+    import pytest
+
+    calls = []
+    monkeypatch.setattr(comment_extractor, "urlopen", _scripted_urlopen([_http_error(500)], calls))
+    monkeypatch.setattr(comment_extractor.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        comment_extractor._fetch_youtube_data("videos", "k", id="x")
+    assert len(calls) == comment_extractor.YOUTUBE_API_MAX_RETRIES + 1
+
+
+def test_youtube_comments_disabled_is_no_comment_not_error(monkeypatch):
+    video = {"items": [{"snippet": {"channelId": "owner"}}]}
+    calls = []
+    monkeypatch.setenv("YOUTUBE_DATA_API_KEY", "k")
+    monkeypatch.setattr(
+        comment_extractor, "urlopen",
+        _scripted_urlopen([video, _http_error(403, "commentsDisabled")], calls),
+    )
+    monkeypatch.setattr(comment_extractor.time, "sleep", lambda _: None)
+
+    assert comment_extractor.extract_youtube_comment_url("https://youtu.be/AbC123xyz00") is None
+    assert len(calls) == 2
