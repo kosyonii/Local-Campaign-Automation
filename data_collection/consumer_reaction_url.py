@@ -347,7 +347,7 @@ def process_reaction_sheet(
     # 본 처리 루프 전에 YT/IG permalink를 채널별로 먼저 훑어서
     # ThreadPoolExecutor로 병렬 prefetch한다. YT/IG는 session/브라우저
     # 상태를 공유하지 않는 순수 yt-dlp 호출이라 병렬화가 안전하지만,
-    # X/FB/TT는 Playwright persistent context를 공유해서 이 방식을
+    # 브라우저로 조회하는 X/FB는 Playwright context를 공유해서 이 방식을
     # 적용할 수 없다. 채널별 평균 호출 시간 차이(YT >> IG)에 맞춰
     # max_workers도 채널마다 다르게 준다 (comment_extractor.py 참고).
     loop_start_row = max(

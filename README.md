@@ -28,7 +28,7 @@
 |---|---|---|
 | Git | 최신 | `git --version` |
 | Python | **3.14 이상** (`pyproject.toml` 기준) | `python --version` |
-| Microsoft Edge | 최신 (Windows 기본 포함, X·Facebook·TikTok 로그인/수집에 사용) | 시작 메뉴에서 확인 |
+| Microsoft Edge | 최신 (Windows 기본 포함, X·Facebook 댓글 수집에 사용) | 시작 메뉴에서 확인 |
 | VS Code | 선택 | |
 | uv | 선택, 권장 (패키지 설치가 빠르고 버전이 고정됨) | `uv --version` |
 
@@ -116,7 +116,7 @@ X, Facebook 댓글 수집은 이 PC 전용 Edge 프로필(`.x_edge_browser_profi
 3. 로그인을 마치면 **그 Edge 창을 직접 닫습니다.** 이후 실행부터는 세션을 재사용합니다.
 4. 세션이 만료되면 같은 창이 다시 열립니다. 제한 시간은 10분입니다.
 
-사용할 계정은 담당자에게 확인합니다. TikTok은 필요할 때 Edge가 자동 실행됩니다.
+사용할 계정은 담당자에게 확인합니다. TikTok 댓글은 Sprinklr Listening API에서 영상 ID로 조회합니다. 위젯의 `COMMENTS_COUNT`가 0인 영상도 조회하며, 영상 작성자 본인의 댓글은 제외합니다.
 
 #### 2-6. (선택) Instagram cookies.txt
 

@@ -61,7 +61,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger(__name__)
 
 # YT는 세션/브라우저를 공유하지 않는 순수 yt-dlp 호출이라
-# ThreadPoolExecutor로 미리 병렬 fetch할 수 있다 (X/FB/TT는 Playwright
+# ThreadPoolExecutor로 미리 병렬 fetch할 수 있다 (X/FB는 Playwright
 # persistent context를 공유해서 이 방식을 적용할 수 없다).
 # 캐시에 "값이 없음(None)"과 "아직 prefetch 안 됨"을 구분하기 위한 sentinel.
 _YOUTUBE_CACHE_MISS = object()
@@ -1034,7 +1034,10 @@ class CommentExtractorSession:
     def __enter__(
         self,
     ) -> "CommentExtractorSession":
-        self.start()
+        if self._closed:
+            raise RuntimeError(
+                "이미 종료된 CommentExtractorSession은 다시 시작할 수 없습니다."
+            )
         return self
 
     def __exit__(
@@ -3377,6 +3380,77 @@ def _tt_build_comment_url(
     )
 
 
+def extract_sprinklr_tiktok_comment_url(post_url: str) -> str | None:
+    parsed = urlsplit(post_url)
+    if parsed.hostname not in {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}:
+        return None
+
+    post_path = re.fullmatch(r"/@([^/]+)/video/([0-9]+)/?", parsed.path)
+    if not post_path:
+        return None
+
+    post_author, video_id = post_path.groups()
+    post_author = normalize_identity(post_author)
+    # TikTok video IDs store the Unix creation time in the high 32 bits.
+    start_ms = (int(video_id) >> 32) * 1_000
+    end_ms = time.time_ns() // 1_000_000
+    if not post_author or start_ms >= end_ms:
+        return None
+
+    from data_collection.sprinklr_export_excel import (
+        ACCESS_TOKEN,
+        API_KEY,
+        ENDPOINT,
+        RATE_LIMITER,
+        SPRINKLR_BASE_URL,
+        load_payload,
+    )
+    from pipeline_management.pipeline_run_paths import PAYLOAD_DIR
+    from pipeline_management.sprinklr_rate_limiter import fetch_sprinklr_data_with_retry
+
+    payload = load_payload(PAYLOAD_DIR / "payload_4_2_gcl_tt.json")
+    payload["filters"] = [
+        item for item in payload["filters"]
+        if item["dimensionName"] in {"QUERY", "LISTENING_MEDIA_TYPE"}
+    ]
+    query = next(item for item in payload["filters"] if item["dimensionName"] == "QUERY")
+    query["values"] = [f'engagingWithConversationId:"{video_id}"']
+    payload.update(startTime=start_ms, endTime=end_ms, page=0)
+
+    while True:
+        result = fetch_sprinklr_data_with_retry(
+            SPRINKLR_BASE_URL, ENDPOINT, API_KEY, ACCESS_TOKEN, payload,
+            rate_limiter=RATE_LIMITER, request_label="TikTok comment lookup",
+        ).response_json
+        if result.get("errors"):
+            raise RuntimeError("Sprinklr TikTok comment lookup returned errors")
+
+        data = result.get("data") or {}
+        for row in data.get("rows") or []:
+            if not isinstance(row, list):
+                continue
+            for message in row:
+                if (
+                    not isinstance(message, dict)
+                    or str(message.get("parentSnMsgId")) != video_id
+                ):
+                    continue
+                sender = message.get("senderProfile")
+                if not isinstance(sender, dict):
+                    continue
+                author = normalize_identity(sender.get("screenName"))
+                comment_id = str(message.get("snMsgId"))
+                if (
+                    author and author != post_author
+                    and comment_id.isdigit() and comment_id != video_id
+                ):
+                    return _tt_build_comment_url(post_url, comment_id)
+
+        if not data.get("hasMore"):
+            return None
+        payload["page"] += 1
+
+
 def _tt_cdp_available() -> bool:
     try:
         with urlopen(
@@ -3702,7 +3776,7 @@ def extract_comment_url(
     raise_on_error=False가 기본값이므로
     특정 행의 댓글 추출 실패가 전체 pipeline을 중단하지 않는다.
 
-    session을 전달하면 X / FB / TT browser context를
+    session을 전달하면 X / FB browser context를
     해당 session 범위에서 재사용한다.
 
     댓글별 상세 로그는 출력하지 않고, session 종료 시
@@ -3787,12 +3861,7 @@ def extract_comment_url(
             )
 
         elif normalized_channel == "TT":
-            comment_url = (
-                extract_tiktok_comment_url(
-                    normalized_post_url,
-                    session=stats_session,
-                )
-            )
+            comment_url = extract_sprinklr_tiktok_comment_url(normalized_post_url)
 
         else:
             return None
