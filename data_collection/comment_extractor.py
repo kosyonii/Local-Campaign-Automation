@@ -2523,6 +2523,8 @@ def _fb_enrich_post_author_aliases(
 def _fb_find_consumer_comment_url(
     page,
     post_author_aliases: set[str],
+    *,
+    live_video_id: str | None = None,
 ) -> str | None:
     author_map = (
         _fb_build_comment_author_map(
@@ -2558,6 +2560,11 @@ def _fb_find_consumer_comment_url(
         )
 
         if not full_url:
+            continue
+
+        if live_video_id is not None and not urlparse(
+            full_url
+        ).path.rstrip("/").endswith(f"/videos/{live_video_id}"):
             continue
 
         try:
@@ -2630,6 +2637,61 @@ def _fb_find_consumer_comment_url(
         )
 
     return None
+
+
+def _fb_live_video_id(url: str) -> str | None:
+    parsed = urlparse(url)
+    if not _fb_is_domain(parsed.netloc) or parsed.path.rstrip("/") != "/watch/live":
+        return None
+    video_id = parse_qs(parsed.query).get("v", [""])[0]
+    return video_id if video_id.isdigit() else None
+
+
+def _fb_open_live_comment_panel(page) -> None:
+    page.get_by_text(
+        re.compile(r"^(?:댓글\s+[\d,.]+개|[\d,.]+\s+comments?)$", re.IGNORECASE)
+    ).first.click()
+
+
+def _fb_verified_live_comment_url(
+    page, post_url: str, video_id: str, timestamp_url: str
+) -> str | None:
+    original = urlparse(post_url)
+    query = parse_qs(original.query)
+    owner = re.fullmatch(r"/(\d+)/posts/" + video_id + r"/?", original.path)
+    if owner:
+        page_id = owner[1]
+    elif (
+        original.path == "/story.php"
+        and query.get("story_fbid") == [video_id]
+    ):
+        page_id = query.get("id", [""])[0]
+    else:
+        return None
+    if not page_id.isdigit():
+        return None
+
+    comment_id = parse_qs(urlparse(timestamp_url).query)["comment_id"][0]
+    destination = (
+        f"https://www.facebook.com/story.php?story_fbid={video_id}"
+        f"&id={page_id}&comment_id={comment_id}"
+    )
+    original_author = _fb_build_comment_author_map(page).get(comment_id)
+    if not original_author:
+        return None
+
+    verification = page.context.new_page()
+    try:
+        verification.goto(destination, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+        verification.locator(
+            f"[role='article'] a[href*='comment_id={comment_id}']"
+        ).first.wait_for(timeout=10_000)
+        displayed_author = _fb_build_comment_author_map(verification).get(comment_id)
+        if displayed_author and original_author[0] & displayed_author[0]:
+            return destination
+        return None
+    finally:
+        verification.close()
 
 
 def _fb_requires_login(
@@ -2875,6 +2937,10 @@ def extract_facebook_comment_url(
         # -------------------------------------------------------------
         # 3. 기존 Facebook 댓글 탐색 / self-comment 제외 로직
         # -------------------------------------------------------------
+        live_video_id = _fb_live_video_id(page.url)
+        if live_video_id is not None:
+            _fb_open_live_comment_panel(page)
+
         for _ in range(10):
             _fb_try_expand_comments(
                 page
@@ -2890,10 +2956,15 @@ def extract_facebook_comment_url(
                     post_author_aliases=(
                         post_author_aliases
                     ),
+                    live_video_id=live_video_id,
                 )
             )
 
             if result:
+                if live_video_id is not None:
+                    return _fb_verified_live_comment_url(
+                        page, post_url, live_video_id, result
+                    )
                 return result
 
             page.mouse.wheel(
