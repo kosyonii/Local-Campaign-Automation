@@ -18,6 +18,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
@@ -60,6 +62,17 @@ HEADER_DETECTION_COLUMNS = {
 }
 
 REQUEST_TIMEOUT = (10, 60)
+
+# 미디어 URL 검사/다운로드의 일시 오류(429, 5xx, 타임아웃, 연결 오류) 재시도.
+# 403/404처럼 계속 실패하는 응답은 재시도하지 않는다.
+MEDIA_HTTP_RETRY = Retry(
+    total=3,
+    backoff_factor=1.0,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET"}),
+    # 재시도를 다 써도 마지막 응답을 돌려줘 기존 상태 코드 처리를 유지한다.
+    raise_on_status=False,
+)
 PROBE_BYTES = 64 * 1024
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -3097,6 +3110,9 @@ def process_media_assets(
     pending_indexes: list[int] = []
 
     with requests.Session() as session:
+        for scheme in ("http://", "https://"):
+            session.mount(scheme, HTTPAdapter(max_retries=MEDIA_HTTP_RETRY))
+
         session.headers.update(
             {
                 "User-Agent": USER_AGENT,

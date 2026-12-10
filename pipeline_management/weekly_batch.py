@@ -13,6 +13,7 @@ from google.cloud import storage
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from slack_sdk import WebClient
+from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
 from .gemini_client import gemini_api_key
 from .pipeline_run_paths import PROJECT_ROOT
@@ -97,6 +98,14 @@ def write_status(
     workbook.save(path)
 
 
+def create_slack_client(token: str) -> WebClient:
+    client = WebClient(token=token)
+    # 429는 Slack이 요청을 처리하지 않은 것이므로 다시 보내도 중복되지 않는다.
+    # 5xx는 이미 전달됐을 수 있어 자동 재시도하지 않는다(--resend-run 사용).
+    client.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
+    return client
+
+
 def send_report(
     bucket: storage.Bucket,
     state_path: str,
@@ -105,7 +114,7 @@ def send_report(
     recipient: str,
     token: str,
 ) -> None:
-    client = WebClient(token=token)
+    client = create_slack_client(token)
     state_blob = bucket.blob(f"{state_path}/delivery-{recipient}.json")
     try:
         state = json.loads(state_blob.download_as_text())
@@ -206,7 +215,7 @@ def main() -> int:
             for name, path in files.items():
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
-            client = WebClient(token=token)
+            client = create_slack_client(token)
             client.chat_postMessage(
                 channel=client.conversations_open(users=recipient)["channel"]["id"],
                 text=f"Weekly Local Campaign Collection {run:02d}차 저장 실패\n{period}\n{type(exc).__name__}",
