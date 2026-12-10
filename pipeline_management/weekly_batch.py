@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import shutil
+from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -106,15 +107,49 @@ def create_slack_client(token: str) -> WebClient:
     return client
 
 
+def parse_recipients(value: str) -> list[str]:
+    recipients = list(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+    if not recipients:
+        raise ValueError("SLACK_RECIPIENT_ID is empty")
+    return recipients
+
+
+def for_each_recipient(recipients: list[str], send: Callable[[str], None]) -> None:
+    # 한 명에게 실패해도 나머지에게는 보낸 뒤 첫 오류를 올린다.
+    errors: list[Exception] = []
+    for recipient in recipients:
+        try:
+            send(recipient)
+        except Exception as exc:
+            print(f"Slack 전송 실패 {recipient}: {type(exc).__name__}", flush=True)
+            errors.append(exc)
+    if errors:
+        raise errors[0]
+
+
 def send_report(
     bucket: storage.Bucket,
     state_path: str,
     files: dict[str, Path],
     summary: str,
-    recipient: str,
+    recipients: list[str],
     token: str,
 ) -> None:
     client = create_slack_client(token)
+    for_each_recipient(
+        recipients,
+        lambda recipient: send_to_recipient(client, bucket, state_path, files, summary, recipient),
+    )
+
+
+def send_to_recipient(
+    client: WebClient,
+    bucket: storage.Bucket,
+    state_path: str,
+    files: dict[str, Path],
+    summary: str,
+    recipient: str,
+) -> None:
     state_blob = bucket.blob(f"{state_path}/delivery-{recipient}.json")
     try:
         state = json.loads(state_blob.download_as_text())
@@ -154,7 +189,7 @@ def main() -> int:
     period = f"{start_text} ~ {end_text} KST"
     prefix = f"weekly/{start:%Y-%m-%d}"
     bucket = storage.Client().bucket(os.environ["CAMPAIGN_RESULT_BUCKET"])
-    recipient = os.environ["SLACK_RECIPIENT_ID"]
+    recipients = parse_recipients(os.environ["SLACK_RECIPIENT_ID"])
     token = os.environ["SLACK_BOT_TOKEN"]
     if args.resend_run is not None:
         state_path = f"{prefix}/runs/{args.resend_run:02d}"
@@ -163,7 +198,7 @@ def main() -> int:
             files = {name: Path(scratch) / name for name in manifest["files"]}
             for name, path in files.items():
                 bucket.blob(f"{prefix}/{name}").download_to_filename(path)
-            send_report(bucket, state_path, files, manifest["summary"], recipient, token)
+            send_report(bucket, state_path, files, manifest["summary"], recipients, token)
         return 0
 
     run = reserve_run(bucket, prefix)
@@ -216,13 +251,17 @@ def main() -> int:
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
             client = create_slack_client(token)
-            client.chat_postMessage(
-                channel=client.conversations_open(users=recipient)["channel"]["id"],
-                text=f"Weekly Local Campaign Collection {run:02d}차 저장 실패\n{period}\n{type(exc).__name__}",
+            text = f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n{period}\n{type(exc).__name__}"
+            for_each_recipient(
+                recipients,
+                lambda recipient: client.chat_postMessage(
+                    channel=client.conversations_open(users=recipient)["channel"]["id"],
+                    text=text,
+                ),
             )
             raise
-        state = "실행 실패 · 확인 필요" if failed else "생성 완료 · 수집 결과 확인"
-        summary = f"Weekly Local Campaign Collection {run:02d}차 {state}\n{period}"
+        state = "실행 실패. 확인 필요" if failed else "생성 완료. 수집 결과 확인"
+        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n{period}"
         if failed:
             summary += f"\n{notes[-1]}"
         bucket.blob(f"{state_path}/manifest.json").upload_from_string(
@@ -230,7 +269,7 @@ def main() -> int:
             content_type="application/json",
             if_generation_match=0,
         )
-        send_report(bucket, state_path, files, summary, recipient, token)
+        send_report(bucket, state_path, files, summary, recipients, token)
 
     return int(failed)
 
