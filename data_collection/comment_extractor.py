@@ -3697,12 +3697,15 @@ def extract_comment_url(
             )
 
         elif normalized_channel == "X":
-            comment_url = (
-                extract_twitter_comment_url(
+            if INTERACTIVE_LOGIN:
+                comment_url = extract_twitter_comment_url(
                     normalized_post_url,
                     session=stats_session,
                 )
-            )
+            else:
+                from data_collection.sprinklr_x_replies import extract_sprinklr_x_reply_url
+
+                comment_url = extract_sprinklr_x_reply_url(normalized_post_url)
 
         elif normalized_channel == "FB":
             comment_url = (
