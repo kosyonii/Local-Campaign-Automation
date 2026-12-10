@@ -885,6 +885,8 @@ Python 기본 라이브러리인 `pathlib`, `datetime`, `json`, `subprocess`, `s
 
 일반 실행과 누락건 LLM 분석은 `GEMINI_API_KEY`로 인증합니다. 배포 시에는 같은 이름으로 Secret Manager 값을 주입합니다. 버킷 접근에는 Cloud Run Job의 서비스 계정 권한을 사용합니다.
 
+YouTube 댓글 수집은 로컬과 Cloud Run에서 모두 YouTube Data API v3를 사용합니다. 로컬은 프로젝트 루트 `.env`에 `YOUTUBE_DATA_API_KEY`를 설정하고, Cloud Run은 같은 환경 변수 이름으로 Secret Manager 값을 주입합니다. API가 반환한 최상위 댓글 최대 50개 중 영상 게시자와 채널 ID가 다른 첫 댓글의 링크를 저장합니다.
+
 ---
 
 ## 7. 환경변수 및 설정값

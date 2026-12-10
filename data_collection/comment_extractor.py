@@ -7,7 +7,7 @@ Local Campaign Automation용 통합 댓글 URL 추출 모듈.
 
 지원 Channel
 ------------
-YT : YouTube      -> yt-dlp
+YT : YouTube      -> YouTube Data API
 IG : Instagram    -> yt-dlp
 X  : X / Twitter  -> Playwright persistent Microsoft Edge (headless, login/failure fallback visible)
 FB : Facebook     -> Playwright persistent Microsoft Edge (headless after login)
@@ -30,6 +30,7 @@ build_url_cell_value(channel, post_url) -> str | None
 import atexit
 import base64
 import html
+import json
 import logging
 import os
 import re
@@ -49,7 +50,10 @@ from urllib.parse import (
     urlsplit,
     urlunsplit,
 )
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from dotenv import dotenv_values
 
 
 # =============================================================================
@@ -60,7 +64,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 LOGGER = logging.getLogger(__name__)
 
-# YT는 세션/브라우저를 공유하지 않는 순수 yt-dlp 호출이라
+# YT는 세션/브라우저를 공유하지 않는 순수 HTTP 호출이라
 # ThreadPoolExecutor로 미리 병렬 fetch할 수 있다 (X/FB는 Playwright
 # persistent context를 공유해서 이 방식을 적용할 수 없다).
 # 캐시에 "값이 없음(None)"과 "아직 prefetch 안 됨"을 구분하기 위한 sentinel.
@@ -69,8 +73,7 @@ _PREFETCH_CACHE_MISS = _YOUTUBE_CACHE_MISS
 
 YOUTUBE_PREFETCH_MAX_WORKERS = 6
 
-# IG는 YT보다 평균 호출 시간이 훨씬 짧아(실측: YT 평균 22s대 vs IG 평균
-# 2s대) 더 높은 동시성을 줘도 안전하다. YT와 별도 채널로 병렬 prefetch한다.
+# IG와 YT는 채널별로 별도 병렬 prefetch한다.
 INSTAGRAM_PREFETCH_MAX_WORKERS = 12
 
 # 채널별 prefetch에 사용할 순수(세션/브라우저 비공유) 추출 함수.
@@ -228,7 +231,7 @@ def is_self_comment(
 
 
 # =============================================================================
-# yt-dlp 공통: YouTube / Instagram
+# Instagram yt-dlp
 # =============================================================================
 
 def _collect_comments_from_info(
@@ -370,33 +373,7 @@ def _extract_with_ytdlp(
     # "There is no video in this post" / "No video formats found!"
     # 오류 때문에 metadata/comment extraction 전체가 중단되지 않도록 한다.
     #
-    # 이 옵션은 IG에만 적용하며 YouTube의 기존 동작은 변경하지 않는다.
-    if platform == "IG":
-        options["ignore_no_formats_error"] = True
-
-    # 실제로 필요한 건 작성자 본인이 아닌 댓글 1개뿐이지만
-    # (_first_non_self_ytdlp_comment가 첫 매치에서 멈춘다),
-    # 맨 위 댓글들이 전부 작성자 고정 댓글인 경우 결과를
-    # 못 찾을 위험이 있어 50개를 유지한다.
-    # 첫 50개 top-level 댓글만 조회한다(답글 제외).
-    #
-    # 주의: Python API에서는 yt-dlp가 쉼표를 나눠주지 않으므로
-    # "50,50,0,0,1" 한 문자열로 넘기면 int 변환에 실패해 제한이
-    # 통째로 무시된다(영상당 댓글 수천 개를 전부 받아 건당 30~70초,
-    # 요청 수 증가로 403 노출도 커짐). 값을 리스트 원소로 나눠 넘긴다.
-    # 순서: max_comments, max_parents, max_replies,
-    #       max_replies_per_thread, max_depth
-    if platform == "YT":
-        options["extractor_args"] = {
-            "youtube": {
-                "comment_sort": [
-                    "top"
-                ],
-                "max_comments": [
-                    "50", "50", "0", "0", "1"
-                ],
-            }
-        }
+    options["ignore_no_formats_error"] = True
 
     with yt_dlp.YoutubeDL(
         options
@@ -526,60 +503,59 @@ def _youtube_video_id_from_url(
     return None
 
 
-def extract_youtube_comment_url(
-    post_url: str,
-) -> str | None:
-    info, comments, post_author_aliases = (
-        _extract_with_ytdlp(
-            post_url=post_url,
-            platform="YT",
-        )
+def _fetch_youtube_data(
+    resource: str, api_key: str, **params: str | int
+) -> dict[str, Any]:
+    request = Request(
+        f"https://youtube.googleapis.com/youtube/v3/{resource}?{urlencode(params)}",
+        headers={"X-Goog-Api-Key": api_key},
     )
+    try:
+        with urlopen(request, timeout=20) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        try:
+            details = json.load(exc).get("error", {}).get("errors", [])
+        except (ValueError, OSError):
+            details = []
+        reasons = [item["reason"] for item in details if item.get("reason")]
+        reason = ", ".join(reasons) or "unknown"
+        raise RuntimeError(f"YouTube Data API {resource}: HTTP {exc.code} ({reason})") from None
 
-    if not post_author_aliases:
-        LOGGER.debug(
-            "[YT] 게시물 작성자를 식별하지 못해 "
-            "댓글 선택을 중단합니다: %s",
-            post_url,
-        )
-        return None
 
-    comment = (
-        _first_non_self_ytdlp_comment(
-            comments=comments,
-            post_author_aliases=(
-                post_author_aliases
-            ),
-        )
-    )
-
-    if comment is None:
-        return None
-
-    comment_id = str(
-        comment["id"]
-    ).strip()
-
-    video_id = (
-        str(info.get("id")).strip()
-        if info.get("id")
-        else _youtube_video_id_from_url(
-            post_url
-        )
-    )
-
+def extract_youtube_comment_url(post_url: str) -> str | None:
+    video_id = _youtube_video_id_from_url(post_url)
     if not video_id:
         return None
 
-    return (
-        "https://www.youtube.com/watch?"
-        + urlencode(
-            {
-                "v": video_id,
-                "lc": comment_id,
-            }
-        )
+    api_key = (
+        os.getenv("YOUTUBE_DATA_API_KEY")
+        or dotenv_values(PROJECT_ROOT / ".env").get("YOUTUBE_DATA_API_KEY")
+        or ""
+    ).strip()
+    if not api_key:
+        raise RuntimeError("YOUTUBE_DATA_API_KEY is missing.")
+
+    videos = _fetch_youtube_data("videos", api_key, part="snippet", id=video_id)
+    if not videos["items"]:
+        raise RuntimeError("YouTube Data API did not return the source video.")
+    owner = videos["items"][0]["snippet"]["channelId"]
+    if not owner:
+        return None
+
+    threads = _fetch_youtube_data(
+        "commentThreads", api_key, part="snippet", videoId=video_id,
+        maxResults=50, order="relevance", textFormat="plainText",
     )
+    for thread in threads["items"]:
+        comment = thread["snippet"]["topLevelComment"]
+        author = comment["snippet"].get("authorChannelId", {}).get("value")
+        comment_id = comment.get("id")
+        if author and author != owner and comment_id:
+            return "https://www.youtube.com/watch?" + urlencode(
+                {"v": video_id, "lc": comment_id}
+            )
+    return None
 
 
 # =============================================================================
@@ -665,7 +641,7 @@ def extract_instagram_comment_url(
     )
 
 
-# YT/IG는 session이나 브라우저 상태를 공유하지 않는 순수 yt-dlp 호출이라
+# YT/IG는 session이나 브라우저 상태를 공유하지 않는 순수 HTTP 호출이라
 # ThreadPoolExecutor로 안전하게 병렬 prefetch할 수 있다. X/FB/TT는
 # Playwright persistent context를 세션 전체에서 공유해서 이 방식을
 # 적용할 수 없다.
@@ -686,7 +662,7 @@ class CommentExtractorSession:
     - FB: .fb_browser_profile persistent Microsoft Edge context 1개
     - TT: Edge CDP browser/context 연결 1개
     - 각 게시물에서는 page(tab)만 만들고 닫는다.
-    - YT / IG는 yt-dlp 기반이므로 이 session을 사용하지 않는다.
+    - YT / IG는 HTTP 기반이므로 이 session을 사용하지 않는다.
     """
 
     def __init__(
@@ -830,8 +806,7 @@ class CommentExtractorSession:
         X/FB/TT는 Playwright persistent context 하나를 세션 전체에서
         재사용하므로 이 방식을 적용할 수 없다.
 
-        채널별로 평균 호출 시간이 크게 다르므로(YT가 IG보다 훨씬 느림)
-        max_workers는 채널마다 다르게 호출부에서 지정한다.
+        max_workers는 채널마다 호출부에서 지정한다.
 
         개별 URL의 성공/실패와 관계없이 record_comment_result()로
         건별 통계를 남기며, 이후 extract_comment_url()이
