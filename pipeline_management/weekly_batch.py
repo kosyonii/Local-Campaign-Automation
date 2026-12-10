@@ -260,7 +260,7 @@ def main() -> int:
                 ),
             )
             raise
-        state = "실행 실패. 확인 필요" if failed else "생성 완료. 수집 결과 확인"
+        state = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
         summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n수집 대상일: {period}"
         if failed:
             summary += f"\n{notes[-1]}"
