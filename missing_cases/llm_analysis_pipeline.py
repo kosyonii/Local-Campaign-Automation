@@ -2172,6 +2172,8 @@ def is_retryable_api_error(exc: Exception) -> bool:
         "json으로 파싱하지 못했습니다",
         "structured response",
         "gemini 응답 key가 response schema와 일치하지 않습니다",
+        # HTTP 200이지만 text가 비어 온 일시적 빈 응답도 재호출한다.
+        "gemini 응답 text가 비어 있습니다",
         "unterminated string",
         "expecting property name",
         "expecting value",

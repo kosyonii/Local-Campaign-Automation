@@ -481,8 +481,10 @@ def build_gemini_judge(
             except Exception as exc:  # noqa: BLE001 - 재시도 여부를 아래서 판단
                 last_exc = exc
 
+                # 빈 응답과 JSON 파싱 오류(ValueError)도 일시적 깨짐이므로 재시도
                 if attempt >= lap.MAX_RETRIES or not (
                     lap.is_retryable_api_error(exc)
+                    or isinstance(exc, ValueError)
                 ):
                     break
 
