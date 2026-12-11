@@ -65,10 +65,21 @@ def reserve_run(bucket: storage.Bucket, prefix: str) -> int:
             return run
 
 
+def record_timing(line: str, timings: dict[str, list[datetime]], now: datetime) -> None:
+    # pipeline_service.run_module()이 남기는 모듈 시작/종료 로그를 시각으로 기록한다.
+    if line.startswith("실행 시작: "):
+        timings[line.removeprefix("실행 시작: ")] = [now]
+    elif line.startswith("⏱️ 소요시간: "):
+        module = line.removeprefix("⏱️ 소요시간: ").split(" = ", 1)[0]
+        if module in timings:
+            timings[module].append(now)
+
+
 def write_status(
     path: Path,
     period: str,
     stages: dict[str, str],
+    timings: dict[str, list[datetime]],
     summaries: list[str],
     notes: list[str],
 ) -> None:
@@ -77,11 +88,15 @@ def write_status(
     sheet.title = "실행 상태"
     sheet.append(("조회 기간", period))
     sheet.append(())
-    sheet.append(("단계", "상태"))
+    sheet.append(("단계", "상태", "시작 시간(KST)", "종료 시간(KST)", "소요 시간"))
     for cell in sheet[3]:
         cell.font = Font(bold=True)
     for module, status in stages.items():
-        sheet.append((module, status))
+        times = timings.get(module, [])
+        row = [module, status, *(f"{at:%Y-%m-%d %H:%M:%S}" for at in times)]
+        if len(times) == 2:
+            row.append(str(timedelta(seconds=round((times[1] - times[0]).total_seconds()))))
+        sheet.append(row)
     for title, lines in (
         ("수집 및 분석 상태", summaries),
         ("확인 및 조치", notes),
@@ -94,8 +109,8 @@ def write_status(
         for line in lines:
             sheet.append((line,))
             sheet.cell(sheet.max_row, 1).alignment = Alignment(wrap_text=True)
-    sheet.column_dimensions["A"].width = 95
-    sheet.column_dimensions["B"].width = 48
+    for column, width in zip("ABCDE", (70, 18, 22, 22, 12)):
+        sheet.column_dimensions[column].width = width
     workbook.save(path)
 
 
@@ -235,7 +250,7 @@ def main() -> int:
     if args.deliver:
         latest = latest_published_run(bucket, prefix)
         if latest is None:
-            notify(recipients, token, f"Weekly Local Campaign Collector 수집 결과 없음. 확인 필요.\n수집 대상일: {period}")
+            notify(recipients, token, f"Weekly Local Campaign Collector 수집 결과 없음. 확인 필요.\n조회 기간: {period}")
             return 1
         deliver_run(bucket, prefix, latest, recipients, token)
         return 0
@@ -245,12 +260,14 @@ def main() -> int:
     stages = dict.fromkeys(PIPELINE_MODULES, "미실행")
     summaries: list[str] = []
     notes: list[str] = []
+    timings: dict[str, list[datetime]] = {}
 
     def progress(event: PipelineProgress) -> None:
         stages[event.module_name] = "성공" if event.status == "completed" else "실행 중"
 
     def log(line: str) -> None:
         print(line, flush=True)
+        record_timing(line, timings, datetime.now(SEOUL))
         if line.startswith(SUMMARY_PREFIXES):
             summaries.append(line)
 
@@ -277,7 +294,7 @@ def main() -> int:
     with TemporaryDirectory() as scratch:
         status_name = f"{end:%y%m%d}_run_status_{run:02d}.xlsx"
         status_path = Path(scratch) / status_name
-        write_status(status_path, period, stages, summaries, notes)
+        write_status(status_path, period, stages, timings, summaries, notes)
         files = {status_name: status_path}
         if report is not None:
             report_name = f"{report.stem}_{run:02d}.xlsx"
@@ -290,10 +307,10 @@ def main() -> int:
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
             if not args.collect_only:
-                notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n수집 대상일: {period}\n{type(exc).__name__}")
+                notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n조회 기간: {period}\n{type(exc).__name__}")
             raise
         state = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
-        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n수집 대상일: {period}"
+        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n조회 기간: {period}"
         if failed:
             summary += f"\n{notes[-1]}"
         bucket.blob(f"{state_path}/manifest.json").upload_from_string(
