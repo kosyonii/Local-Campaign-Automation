@@ -172,12 +172,50 @@ def send_to_recipient(
         state_blob.upload_from_string(json.dumps(state), content_type="application/json")
 
 
+def notify(recipients: list[str], token: str, text: str) -> None:
+    client = create_slack_client(token)
+    for_each_recipient(
+        recipients,
+        lambda recipient: client.chat_postMessage(
+            channel=client.conversations_open(users=recipient)["channel"]["id"],
+            text=text,
+        ),
+    )
+
+
+def latest_published_run(bucket: storage.Bucket, prefix: str) -> int | None:
+    state_prefix = f"{prefix}/runs/"
+    return max(
+        (
+            int(blob.name.removeprefix(state_prefix).split("/", 1)[0])
+            for blob in bucket.list_blobs(prefix=state_prefix)
+            if blob.name.endswith("/manifest.json")
+        ),
+        default=None,
+    )
+
+
+def deliver_run(
+    bucket: storage.Bucket, prefix: str, run: int, recipients: list[str], token: str
+) -> None:
+    state_path = f"{prefix}/runs/{run:02d}"
+    manifest = json.loads(bucket.blob(f"{state_path}/manifest.json").download_as_text())
+    with TemporaryDirectory() as scratch:
+        files = {name: Path(scratch) / name for name in manifest["files"]}
+        for name, path in files.items():
+            bucket.blob(f"{prefix}/{name}").download_to_filename(path)
+        send_report(bucket, state_path, files, manifest["summary"], recipients, token)
+
+
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
     parser = argparse.ArgumentParser(description="Run and publish the weekly campaign report")
     parser.add_argument("--start")
     parser.add_argument("--end")
-    parser.add_argument("--resend-run", type=int, help="Retry Slack delivery for a published run")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resend-run", type=int, help="Retry Slack delivery for a published run")
+    mode.add_argument("--collect-only", action="store_true", help="Run and save without sending")
+    mode.add_argument("--deliver", action="store_true", help="Send the latest saved run")
     args = parser.parse_args()
     if bool(args.start) != bool(args.end):
         parser.error("Provide both --start and --end, or omit both.")
@@ -192,13 +230,14 @@ def main() -> int:
     recipients = parse_recipients(os.environ["SLACK_RECIPIENT_ID"])
     token = os.environ["SLACK_BOT_TOKEN"]
     if args.resend_run is not None:
-        state_path = f"{prefix}/runs/{args.resend_run:02d}"
-        manifest = json.loads(bucket.blob(f"{state_path}/manifest.json").download_as_text())
-        with TemporaryDirectory() as scratch:
-            files = {name: Path(scratch) / name for name in manifest["files"]}
-            for name, path in files.items():
-                bucket.blob(f"{prefix}/{name}").download_to_filename(path)
-            send_report(bucket, state_path, files, manifest["summary"], recipients, token)
+        deliver_run(bucket, prefix, args.resend_run, recipients, token)
+        return 0
+    if args.deliver:
+        latest = latest_published_run(bucket, prefix)
+        if latest is None:
+            notify(recipients, token, f"Weekly Local Campaign Collector 수집 결과 없음. 확인 필요.\n수집 대상일: {period}")
+            return 1
+        deliver_run(bucket, prefix, latest, recipients, token)
         return 0
 
     run = reserve_run(bucket, prefix)
@@ -250,15 +289,8 @@ def main() -> int:
             for name, path in files.items():
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
-            client = create_slack_client(token)
-            text = f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n수집 대상일: {period}\n{type(exc).__name__}"
-            for_each_recipient(
-                recipients,
-                lambda recipient: client.chat_postMessage(
-                    channel=client.conversations_open(users=recipient)["channel"]["id"],
-                    text=text,
-                ),
-            )
+            if not args.collect_only:
+                notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n수집 대상일: {period}\n{type(exc).__name__}")
             raise
         state = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
         summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n수집 대상일: {period}"
@@ -269,7 +301,8 @@ def main() -> int:
             content_type="application/json",
             if_generation_match=0,
         )
-        send_report(bucket, state_path, files, summary, recipients, token)
+        if not args.collect_only:
+            send_report(bucket, state_path, files, summary, recipients, token)
 
     return int(failed)
 
