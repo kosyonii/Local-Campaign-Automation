@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 from collections.abc import Callable
 from datetime import datetime, time, timedelta
@@ -12,7 +13,7 @@ from dotenv import load_dotenv
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Font
 from slack_sdk import WebClient
 from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
@@ -27,17 +28,6 @@ from .pipeline_service import (
 )
 
 SEOUL = ZoneInfo("Asia/Seoul")
-SUMMARY_PREFIXES = (
-    "[댓글 추출 완료]",
-    "  - FB:",
-    "  - IG:",
-    "  - X:",
-    "  - YT:",
-    "  - TT:",
-    "게시물 단위 처리 상태 요약:",
-    "API 처리 상태 요약:",
-)
-
 
 def previous_week(now: datetime) -> tuple[datetime, datetime]:
     today = now.astimezone(SEOUL).date()
@@ -75,12 +65,39 @@ def record_timing(line: str, timings: dict[str, list[datetime]], now: datetime) 
             timings[module].append(now)
 
 
+def record_result(line: str, results: dict[str, str]) -> None:
+    # 각 모듈이 출력하는 요약 로그를 실행 상태 표의 '결과' 칸으로 옮긴다.
+    counts = {key: int(value) for key, value in re.findall(r"'(\w+)': (\d+)", line)}
+    if line.startswith("Writing data to Excel... sheet=Raw Data"):
+        previous = int(re.sub(r"\D", "", results.get("sprinklr_export_excel.py", "0")))
+        results["sprinklr_export_excel.py"] = f"게시물 {previous + int(line.rsplit('rows=', 1)[1])}건"
+    elif line.startswith("Processed rows: "):
+        # 댓글 단계도 같은 형식을 출력하므로 먼저 실행되는 정리 단계 값만 남긴다.
+        results.setdefault("raw_to_processed.py", f"정리 {line.removeprefix('Processed rows: ')}건")
+    elif match := re.match(r"\[댓글 추출 완료\] 총 (\d+)건 \| 추출 (\d+)건 \| 미추출 (\d+)건", line):
+        total, found, missed = match.groups()
+        results["consumer_reaction_url.py"] = f"{total}건 중 {found}건 추출, {missed}건 미추출"
+    elif line.startswith("게시물 단위 처리 상태 요약:"):
+        labels = {"ready": "파일", "llm_url_ready": "YouTube 링크", "ready_no_native_media": "미디어 없음"}
+        parts = [f"{label} {counts.pop(key)}건" for key, label in labels.items() if key in counts]
+        if counts:
+            parts.append(f"기타 {sum(counts.values())}건")
+        results["media_extractor.py"] = ", ".join(parts)
+    elif line.startswith("API 처리 상태 요약:"):
+        success = counts.pop("success", 0)
+        failed = counts.pop("api_failed", 0) + counts.pop("input_build_failed", 0)
+        text = f"{success}건 성공, {failed}건 실패"
+        if counts:
+            text += f", {sum(counts.values())}건 건너뜀"
+        results["llm_analysis_pipeline.py"] = text
+
+
 def write_status(
     path: Path,
     period: str,
     stages: dict[str, str],
+    results: dict[str, str],
     timings: dict[str, list[datetime]],
-    summaries: list[str],
     notes: list[str],
 ) -> None:
     workbook = Workbook()
@@ -88,28 +105,21 @@ def write_status(
     sheet.title = "실행 상태"
     sheet.append(("조회 기간", period))
     sheet.append(())
-    sheet.append(("단계", "상태", "시작 시간(KST)", "종료 시간(KST)", "소요 시간"))
+    sheet.append(("단계", "상태", "결과", "시작시간", "종료시간", "소요시간"))
     for cell in sheet[3]:
         cell.font = Font(bold=True)
     for module, status in stages.items():
         times = timings.get(module, [])
-        row = [module, status, *(f"{at:%Y-%m-%d %H:%M:%S}" for at in times)]
-        if len(times) == 2:
-            row.append(str(timedelta(seconds=round((times[1] - times[0]).total_seconds()))))
-        sheet.append(row)
-    for title, lines in (
-        ("수집 및 분석 상태", summaries),
-        ("확인 및 조치", notes),
-    ):
-        if not lines:
-            continue
+        started, finished = [f"{at:%Y-%m-%d %H:%M:%S}" for at in times] + [None] * (2 - len(times))
+        elapsed = str(timedelta(seconds=round((times[1] - times[0]).total_seconds()))) if len(times) == 2 else None
+        sheet.append((module, status, results.get(module), started, finished, elapsed))
+    if notes:
         sheet.append(())
-        sheet.append((title,))
+        sheet.append(("확인 및 조치",))
         sheet.cell(sheet.max_row, 1).font = Font(bold=True)
-        for line in lines:
-            sheet.append((line,))
-            sheet.cell(sheet.max_row, 1).alignment = Alignment(wrap_text=True)
-    for column, width in zip("ABCDE", (70, 18, 22, 22, 12)):
+        for note in notes:
+            sheet.append((note,))
+    for column, width in zip("ABCDEF", (30, 12, 55, 22, 22, 12)):
         sheet.column_dimensions[column].width = width
     workbook.save(path)
 
@@ -258,7 +268,7 @@ def main() -> int:
     run = reserve_run(bucket, prefix)
     state_path = f"{prefix}/runs/{run:02d}"
     stages = dict.fromkeys(PIPELINE_MODULES, "미실행")
-    summaries: list[str] = []
+    results: dict[str, str] = {}
     notes: list[str] = []
     timings: dict[str, list[datetime]] = {}
 
@@ -268,8 +278,7 @@ def main() -> int:
     def log(line: str) -> None:
         print(line, flush=True)
         record_timing(line, timings, datetime.now(SEOUL))
-        if line.startswith(SUMMARY_PREFIXES):
-            summaries.append(line)
+        record_result(line, results)
 
     report: Path | None = None
     failed = False
@@ -294,7 +303,7 @@ def main() -> int:
     with TemporaryDirectory() as scratch:
         status_name = f"{end:%y%m%d}_run_status_{run:02d}.xlsx"
         status_path = Path(scratch) / status_name
-        write_status(status_path, period, stages, timings, summaries, notes)
+        write_status(status_path, period, stages, results, timings, notes)
         files = {status_name: status_path}
         if report is not None:
             report_name = f"{report.stem}_{run:02d}.xlsx"
