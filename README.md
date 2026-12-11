@@ -673,6 +673,7 @@ uv run python -m missing_cases.run_pipeline
 - 예약은 Cloud Scheduler에서 월요일 01:00 KST(`0 1 * * 1`, `Asia/Seoul`)로 설정합니다. GCS 저장 후 Slack DM으로 발송합니다. `SLACK_RECIPIENT_ID`에 멤버 ID를 쉼표로 여러 개 넣으면 각자 DM으로 받습니다. `gcloud`로 설정할 때는 쉼표가 변수 구분자이므로 `--update-env-vars "^;^SLACK_RECIPIENT_ID=U111,U222"`처럼 구분자를 바꿉니다.
 - `.env.example`의 환경변수를 Cloud Run Job에 설정합니다. `run_status`의 실행 상태 시트에 단계별 결과, 수집·분석 요약, 확인 사항을 모아 기록합니다. 생성 실패 시에도 상태 Excel을 저장하고 Slack으로 발송합니다. Cloud Run 자체의 실행 실패는 별도 모니터링에서 확인합니다.
 - Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
+- 코드만 다시 배포할 때는 커밋한 뒤 Git Bash에서 `bash scripts/update_cloud_run.sh`를 실행합니다. 커밋된 코드로 이미지를 빌드해 Job의 이미지만 교체합니다. `--dry-run`으로 대상을 먼저 확인할 수 있습니다.
 
 ## 4. 시스템 요구사항
 
