@@ -29,6 +29,8 @@ STAGE_ARTIFACTS = {
     "llm_analysis_pipeline.py": ("llm_log_excel", "llm_completed_excel"),
 }
 CHECKPOINT_NAME = "checkpoint.tar"
+# 발송할 최종 엑셀은 5_llm/이 아니라 여기에 차수 번호를 붙여 저장한다.
+REPORT_DIR = "report"
 MEDIA_PREFIX = "media/"
 
 
@@ -40,11 +42,16 @@ def upload_outputs(
     if not artifacts[keys[-1]].is_file():
         raise FileNotFoundError(artifacts[keys[-1]])
     stage_dir = STAGE_DIRS[module]
-    uploads = [
-        (f"{stage_dir}/{artifacts[key].name}", artifacts[key])
-        for key in keys
-        if artifacts[key].is_file()
-    ]
+    uploads = []
+    for key in keys:
+        path = artifacts[key]
+        if not path.is_file():
+            continue
+        if key == "llm_completed_excel":
+            name = f"{REPORT_DIR}/{path.stem}_{run_paths.run_number:02d}{path.suffix}"
+        else:
+            name = f"{stage_dir}/{path.name}"
+        uploads.append((name, path))
     if module == "media_extractor.py":
         uploads += [
             (f"{stage_dir}/{MEDIA_PREFIX}{path.relative_to(run_paths.media_dir).as_posix()}", path)
@@ -69,7 +76,10 @@ def restore_outputs(
         if stage is None or stage["state"] != "done":
             continue
         for name in stage["files"]:
-            relative = name.split("/", 1)[1]
+            directory, relative = name.split("/", 1)
+            if directory == REPORT_DIR:
+                file = Path(relative)
+                relative = file.stem.removesuffix(f"_{run_paths.run_number:02d}") + file.suffix
             if relative.startswith(MEDIA_PREFIX):
                 target = (media_root / relative.removeprefix(MEDIA_PREFIX)).resolve()
                 if not target.is_relative_to(media_root):

@@ -1376,10 +1376,9 @@ def main() -> None:
     print(f"Output file: {output_path}")
 
     cloud_checkpoint = os.environ.get("CAMPAIGN_CHECKPOINT_STORAGE_PREFIX")
-    require_checkpoint = os.environ.get("CAMPAIGN_REQUIRE_CHECKPOINT") == "1"
     checkpoint_publisher = None
     fingerprint = None
-    if cloud_checkpoint or require_checkpoint:
+    if cloud_checkpoint:
         from pipeline_management.checkpoint_utils import publish_checkpoint, source_fingerprint
 
         fingerprint = source_fingerprint(input_path)
@@ -1389,8 +1388,6 @@ def main() -> None:
         checkpoint_json_path,
         fingerprint,
     )
-    if require_checkpoint and checkpoint_workbook is None:
-        raise RuntimeError("Cloud raw processing resume requires a matching checkpoint")
 
     try:
         if checkpoint_workbook is not None:

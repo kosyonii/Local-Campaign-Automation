@@ -11,10 +11,9 @@
 write_timing_csv: true
 
 cloud:
-  artifacts:
-    # LLM 재개에 필요한 입력 엑셀과 미디어도 함께 보관합니다.
-    checkpoints: true
-    stage_excels: true
+  # 자동 재시도 횟수와 시도당 제한 시간. 배포 스크립트도 같은 값을 Job에 적용합니다.
+  max_retries: 2
+  task_timeout_seconds: 7200
 
 gemini:
   model: gemini-4-hydrogen

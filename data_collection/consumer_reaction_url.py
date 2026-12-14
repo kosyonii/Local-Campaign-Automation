@@ -33,7 +33,6 @@ from data_collection.comment_extractor import (
     YOUTUBE_PREFETCH_MAX_WORKERS,
 )
 from pipeline_management.checkpoint_utils import (
-    REQUIRE_CHECKPOINT_ENV,
     publish_checkpoint,
     source_fingerprint,
 )
@@ -524,9 +523,6 @@ def main() -> None:
         checkpoint_json_path,
         excel_fingerprint,
     )
-    if checkpoint_workbook is None and os.environ.get(REQUIRE_CHECKPOINT_ENV) == "1":
-        raise RuntimeError("Cloud reaction resume requires a matching checkpoint")
-
     try:
         if checkpoint_workbook is not None:
             print(

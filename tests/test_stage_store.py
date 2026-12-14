@@ -125,3 +125,23 @@ def test_missing_or_broken_checkpoint_returns_false(bucket, tmp_path, content):
 
     assert stage_store.restore_checkpoint(bucket, RUN, "raw_to_processed.py", target) is False
     assert list(target.output_dir.iterdir()) == []
+
+
+def test_final_excel_is_stored_once_in_report_dir(bucket, tmp_path):
+    source = make_paths(tmp_path / "source")
+    artifacts = build_expected_run_artifacts(source)
+    artifacts["llm_log_excel"].write_bytes(b"log")
+    final = artifacts["llm_completed_excel"]
+    final.write_bytes(b"final")
+
+    files = stage_store.upload_outputs(bucket, RUN, "llm_analysis_pipeline.py", source)
+
+    assert files == [f"5_llm/{artifacts['llm_log_excel'].name}", f"report/{final.stem}_01.xlsx"]
+    assert [name for name in bucket.store if name.endswith(".xlsx") and "llm_completed" in name] == [
+        f"{RUN}/report/{final.stem}_01.xlsx"
+    ]
+    target = make_paths(tmp_path / "target")
+    stage_store.restore_outputs(
+        bucket, RUN, {"llm_analysis_pipeline.py": {"state": "done", "files": files}}, target
+    )
+    assert build_expected_run_artifacts(target)["llm_completed_excel"].read_bytes() == b"final"

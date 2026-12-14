@@ -20,8 +20,6 @@ from typing import Any
 
 CHECKPOINT_INTERVAL_SECONDS = 180.0
 CHECKPOINT_STORAGE_PREFIX_ENV = "CAMPAIGN_CHECKPOINT_STORAGE_PREFIX"
-REQUIRE_LLM_CHECKPOINT_ENV = "CAMPAIGN_REQUIRE_LLM_CHECKPOINT"
-REQUIRE_CHECKPOINT_ENV = "CAMPAIGN_REQUIRE_CHECKPOINT"
 
 
 def publish_checkpoint(*paths: Path) -> None:
@@ -33,10 +31,10 @@ def publish_checkpoint(*paths: Path) -> None:
     from google.auth.exceptions import GoogleAuthError
     from requests.exceptions import RequestException
 
-    from .cloud_artifacts import upload_checkpoints
+    from .stage_store import upload_checkpoint
 
     try:
-        upload_checkpoints(prefix, paths)
+        upload_checkpoint(prefix, paths)
     except (GoogleAPIError, GoogleAuthError, OSError, RequestException) as exc:
         print(
             f"[CHECKPOINT] 버킷 저장 실패 ({prefix}/{paths[0].name}). "

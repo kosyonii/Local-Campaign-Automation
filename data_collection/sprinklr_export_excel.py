@@ -31,7 +31,6 @@ from pipeline_management.settings import prompt_sprinklr_datetimes
 from pipeline_management import sprinklr_rate_limiter
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
-    REQUIRE_CHECKPOINT_ENV,
     checkpoint_json_path,
     load_checkpoint_json,
 )
@@ -2783,9 +2782,6 @@ def main() -> None:
         ).is_dir()
     ):
         saved_checkpoint = None
-
-    if saved_checkpoint is None and os.environ.get(REQUIRE_CHECKPOINT_ENV) == "1":
-        raise RuntimeError("Cloud Sprinklr resume requires a matching checkpoint")
 
     (
         temporary_excel_path,
