@@ -99,7 +99,7 @@ SPRINKLR_API_KEY=여기에_키
 SPRINKLR_ACCESS_TOKEN=여기에_토큰
 ```
 
-선택 설정(기본값이 있어서 보통은 필요 없음): `GEMINI_MODEL`, `GEMINI_MAX_WORKERS`(기본 10).
+선택 설정(기본값이 있어서 보통은 필요 없음): `GEMINI_MODEL`, `GEMINI_MAX_WORKERS`(기본 3).
 
 `.env`는 `.gitignore`에 들어 있어서 git에 올라가지 않습니다.
 
