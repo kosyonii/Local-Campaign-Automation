@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Callable, Literal
+from typing import Callable, Collection, Literal
 
 from .failure_info import (
     ModuleExecutionError,
@@ -642,12 +642,19 @@ def run_local_campaign_pipeline(
     progress_callback: ProgressCallback | None = None,
     artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
     check_google_adc: bool = True,
+    run_paths: PipelineRunPaths | None = None,
+    skip_modules: Collection[str] = (),
+    module_environment: Callable[[str], dict[str, str]] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> PipelineRunResult:
     """
     Local Campaign 1~4단계를 실행하는 공통 Backend 서비스.
 
     CLI(run_pipeline.py)와 향후 Web UI(streamlit_app.py)가
     이 함수를 동일하게 호출한다.
+
+    run_paths를 넘기면 새 차수를 만들지 않고 그 폴더를 쓰고,
+    skip_modules에 든 단계는 이미 끝난 것으로 보고 건너뛴다.
     """
 
     (
@@ -707,11 +714,12 @@ def run_local_campaign_pipeline(
         log_callback=log_callback,
     )
 
-    run_paths = prepare_pipeline_run_paths(
-        input_date=input_date,
-        output_root=OUTPUT_ROOT,
-        media_root=MEDIA_ROOT,
-    )
+    if run_paths is None:
+        run_paths = prepare_pipeline_run_paths(
+            input_date=input_date,
+            output_root=OUTPUT_ROOT,
+            media_root=MEDIA_ROOT,
+        )
 
     _emit_log(
         log_callback=log_callback,
@@ -774,7 +782,13 @@ def run_local_campaign_pipeline(
             continue
 
         if module_name == CONSUMER_REACTION_MODULE:
-            for concurrent_module in CONCURRENT_STEP_MODULES:
+            remaining_concurrent = [
+                concurrent_module
+                for concurrent_module in CONCURRENT_STEP_MODULES
+                if concurrent_module not in skip_modules
+            ]
+
+            for concurrent_module in remaining_concurrent:
                 _emit_progress(
                     current_step=step_number_by_module[
                         concurrent_module
@@ -791,9 +805,12 @@ def run_local_campaign_pipeline(
                 run_paths=run_paths,
                 log_callback=log_callback,
                 artifact_callback=artifact_callback,
+                skip_modules=skip_modules,
+                module_environment=module_environment,
+                failure_callback=failure_callback,
             )
 
-            for concurrent_module in CONCURRENT_STEP_MODULES:
+            for concurrent_module in remaining_concurrent:
                 _emit_progress(
                     current_step=step_number_by_module[
                         concurrent_module
@@ -804,6 +821,9 @@ def run_local_campaign_pipeline(
                     progress_callback=progress_callback,
                 )
 
+            continue
+
+        if module_name in skip_modules:
             continue
 
         _emit_progress(
@@ -820,6 +840,10 @@ def run_local_campaign_pipeline(
             run_paths=run_paths,
             log_callback=log_callback,
             artifact_callback=artifact_callback,
+            environment_overrides=(
+                module_environment(module_name) if module_environment else None
+            ),
+            failure_callback=failure_callback,
         )
 
         _emit_progress(
@@ -1359,6 +1383,9 @@ def run_2b_and_3_concurrently(
     log_callback: LogCallback | None = None,
     run_paths=None,
     artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
+    skip_modules: Collection[str] = (),
+    module_environment: Callable[[str], dict[str, str]] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> None:
     """
     (5) 2b(소비자 반응 URL 추출)와 3단계(media_extractor)를 동시에 실행한다.
@@ -1417,6 +1444,10 @@ def run_2b_and_3_concurrently(
                 ),
                 log_callback=log_queue.put,
                 artifact_callback=artifact_callback,
+                environment_overrides=(
+                    module_environment(module_name) if module_environment else None
+                ),
+                failure_callback=failure_callback,
             )
         except BaseException as exc:
             with errors_lock:
@@ -1427,12 +1458,10 @@ def run_2b_and_3_concurrently(
     threads = [
         threading.Thread(
             target=_run,
-            args=(consumer_reaction_module,),
-        ),
-        threading.Thread(
-            target=_run,
-            args=(media_extractor_module,),
-        ),
+            args=(module_name,),
+        )
+        for module_name in (consumer_reaction_module, media_extractor_module)
+        if module_name not in skip_modules
     ]
 
     for thread in threads:
