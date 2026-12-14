@@ -1,8 +1,9 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import openpyxl
 
 from pipeline_management import weekly_batch
+from pipeline_management.run_report import write_run_status
 
 
 def test_stage_results_come_from_module_logs():
@@ -27,23 +28,121 @@ def test_stage_results_come_from_module_logs():
         "llm_analysis_pipeline.py": "14건 성공, 1건 실패, 2건 건너뜀",
     }
 
+NOW = datetime(2026, 12, 14, 2, 0, 0, tzinfo=weekly_batch.SEOUL)
+LLM = "llm_analysis_pipeline.py"
 
-def test_run_status_has_one_table_with_results_and_times(tmp_path):
-    started = datetime(2026, 12, 14, 1, 0, 0, tzinfo=weekly_batch.SEOUL)
-    timings = {}
-    weekly_batch.record_timing("실행 시작: a.py", timings, started)
-    weekly_batch.record_timing("실행 시작: b.py", timings, started)
-    weekly_batch.record_timing("⏱️ 소요시간: a.py = 65.0초 (1.1분)", timings, started + timedelta(seconds=65))
-    weekly_batch.record_timing("상관없는 로그", timings, started)
 
+def stage(state="pending", attempts=0, result=None, started=None, finished=None):
+    return {
+        "state": state,
+        "attempts": attempts,
+        "result": result,
+        "started_at": started,
+        "finished_at": finished,
+        "files": [],
+    }
+
+
+def status(llm, failures=(), state="succeeded", attempt=2):
+    return {
+        "attempt": attempt,
+        "attempt_started_at": "2026-12-14 01:30:00",
+        "state": state,
+        "stages": {"raw_to_processed.py": stage(), LLM: llm},
+        "failures": list(failures),
+    }
+
+
+def rows_of(tmp_path, data, notes=(), now=NOW, timeout=7200):
     path = tmp_path / "status.xlsx"
-    stages = {"a.py": "성공", "b.py": "실행 중", "c.py": "미실행"}
-    weekly_batch.write_status(path, "period", stages, {"a.py": "3건"}, timings, [])
-    rows = list(openpyxl.load_workbook(path).active.iter_rows(min_row=3, values_only=True))
+    write_run_status(path, "period", data, list(notes), now, timeout)
+    sheet = openpyxl.load_workbook(path).active
+    return [tuple(row) for row in sheet.iter_rows(min_row=3, values_only=True)]
+
+
+def trimmed(rows):
+    result = []
+    for row in rows:
+        values = list(row)
+        while values and values[-1] is None:
+            values.pop()
+        result.append(tuple(values))
+    return result
+
+
+def test_run_status_shows_attempts_and_retry_records(tmp_path):
+    failure = {
+        "attempt": 1,
+        "module": LLM,
+        "started_at": "2026-12-14 01:21:00",
+        "error_type": "RuntimeError",
+        "reason": "ValueError: x",
+    }
+    data = status(
+        stage("done", 2, "359건 성공", "2026-12-14 01:30:00", "2026-12-14 01:45:00"), [failure]
+    )
+
+    rows = trimmed(rows_of(tmp_path, data, notes=["확인하세요."]))
 
     assert rows == [
-        ("단계", "상태", "결과", "시작시간", "종료시간", "소요시간"),
-        ("a.py", "성공", "3건", "2026-12-14 01:00:00", "2026-12-14 01:01:05", "0:01:05"),
-        ("b.py", "실행 중", None, "2026-12-14 01:00:00", None, None),
-        ("c.py", "미실행", None, None, None, None),
+        ("단계", "상태", "시도", "결과", "시작시간", "종료시간", "소요시간"),
+        ("raw_to_processed.py", "미실행"),
+        (LLM, "성공", 2, "359건 성공", "2026-12-14 01:30:00", "2026-12-14 01:45:00", "0:15:00"),
+        (),
+        ("재시도 기록",),
+        ("시도", "단계", "시작", "실패 유형", "실패 사유"),
+        ("1번째", LLM, "2026-12-14 01:21:00", "RuntimeError", "ValueError: x"),
+        (),
+        ("확인 및 조치",),
+        ("확인하세요.",),
     ]
+
+
+def test_run_status_without_failures_has_no_retry_section(tmp_path):
+    data = status(stage("done", 1, None, "2026-12-14 01:30:00", "2026-12-14 01:30:05"), attempt=1)
+
+    rows = trimmed(rows_of(tmp_path, data))
+
+    assert ("재시도 기록",) not in rows
+
+
+def test_control_characters_from_logs_do_not_break_the_sheet(tmp_path):
+    failure = {
+        "attempt": 1,
+        "module": None,
+        "started_at": None,
+        "error_type": None,
+        "reason": "ERROR: \x1b[0;31mboom",
+    }
+
+    rows = trimmed(rows_of(tmp_path, status(stage(), [failure])))
+
+    assert rows[-1] == ("1번째", "-", None, "-", "ERROR: [0;31mboom")
+
+
+def test_running_stage_older_than_timeout_is_reported_as_interrupted(tmp_path):
+    data = status(stage("running", 2, None, "2026-12-14 01:40:00"), state="running")
+    original = {key: dict(value) for key, value in data["stages"].items()}
+
+    rows = trimmed(rows_of(tmp_path, data, timeout=1200))
+
+    assert rows[2][:3] == (LLM, "실패", 2)
+    assert rows[-1] == ("2번째", LLM, "2026-12-14 01:40:00", "-", "원인 기록 없이 중단")
+    assert data["stages"] == original and data["failures"] == []
+
+
+def test_running_stage_within_timeout_stays_running(tmp_path):
+    data = status(stage("running", 1, None, "2026-12-14 01:40:00"), state="running")
+
+    rows = trimmed(rows_of(tmp_path, data))
+
+    assert rows[2][:2] == (LLM, "실행 중")
+    assert ("재시도 기록",) not in rows
+
+
+def test_attempt_that_died_between_stages_is_recorded(tmp_path):
+    data = status(stage(), state="running")
+
+    rows = trimmed(rows_of(tmp_path, data, timeout=600))
+
+    assert rows[-1] == ("2번째", "-", "2026-12-14 01:30:00", "-", "원인 기록 없이 중단")
