@@ -321,6 +321,23 @@ wheels = [
 ]
 
 [[package]]
+name = "google-cloud-storage"
+version = "3.18.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core" },
+    { name = "google-auth" },
+    { name = "google-cloud-core" },
+    { name = "google-crc32c" },
+    { name = "google-resumable-media" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4e/07/6039197de23ab773f5bb27ea3934ffa90e7a23453b41b301d4c093eb062c/google_cloud_storage-3.18.1.tar.gz", hash = "sha256:d75c8222b753427ee46e9d57277e0fea27be2934b6e6be2ebd90600c98a43401", size = 17373036, upload-time = "2026-12-10T21:11:24.387Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8d/94/298b40f6612114dd949a907e05faf6c9815ce839feb3013003b8635bfc4a/google_cloud_storage-3.18.1-py3-none-any.whl", hash = "sha256:8183cf425375554640bfa42e5af2017f416cabf04998d79603ca892bbea31eb4", size = 349872, upload-time = "2026-12-10T21:11:22.715Z" },
+]
+
+[[package]]
 name = "google-crc32c"
 version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -583,6 +600,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "gallery-dl" },
     { name = "google-cloud-bigquery" },
+    { name = "google-cloud-storage" },
     { name = "google-genai" },
     { name = "openpyxl" },
     { name = "pandas" },
@@ -591,6 +609,7 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "requests" },
+    { name = "slack-sdk" },
     { name = "streamlit" },
     { name = "yt-dlp" },
 ]
@@ -599,6 +618,7 @@ dependencies = [
 requires-dist = [
     { name = "gallery-dl", specifier = ">=1.32.12" },
     { name = "google-cloud-bigquery", specifier = ">=3.42.1" },
+    { name = "google-cloud-storage", specifier = ">=3.18.1" },
     { name = "google-genai", specifier = ">=2.23.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=3.0.3" },
@@ -607,6 +627,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "pyyaml", specifier = ">=6.0.1" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "slack-sdk", specifier = ">=3.50.0" },
     { name = "streamlit", specifier = ">=1.62.0" },
     { name = "yt-dlp", specifier = ">=2026.8.19" },
 ]
@@ -1115,6 +1136,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
+]
+
+[[package]]
+name = "slack-sdk"
+version = "3.51.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/a8/bacb6da1f3e05387cc90ce76f0f45c7274553c890757cc6f8584aa121586/slack_sdk-3.51.0.tar.gz", hash = "sha256:6c63e6e00ef08df3afcf5b64f092a3311d83bd3d64d1bb8f13e4dfe6c515a7b9", size = 298071, upload-time = "2026-12-11T04:55:49.377Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c9/92/b71098893e6751231de9c6ea312135987be6d0d3d67a88247ece69c7f509/slack_sdk-3.51.0-py3-none-any.whl", hash = "sha256:f40ce872d64d13dfa260b12f9cd0f762ad90504f358ed4acab6f61683f9ab5b5", size = 356453, upload-time = "2026-12-11T04:55:47.378Z" },
 ]
 
 [[package]]

@@ -690,6 +690,15 @@ def load_or_create_excel(excel_path: str | Path) -> Workbook:
     return workbook
 
 
+def post_count_line(workbook) -> str:
+    """체크포인트에서 이어받은 위젯까지 포함한, 저장된 Excel 기준의 게시물 수."""
+    rows = sum(
+        workbook[sheet_name].max_row - 1
+        for sheet_name in RAW_DATA_SHEET_COLUMNS
+    )
+    return f"[Sprinklr 저장 완료] 게시물 {rows}건"
+
+
 def get_raw_data_sheet_columns(
     sheet_name: str,
 ) -> list[str]:
@@ -3069,6 +3078,7 @@ def main() -> None:
             )
         raise
 
+    print(post_count_line(workbook))
     print("Done.")
     print(f"Output file: {output_excel_path}")
 

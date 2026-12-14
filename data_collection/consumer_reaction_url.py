@@ -31,6 +31,7 @@ from data_collection.comment_extractor import (
     build_url_cell_value,
     INSTAGRAM_PREFETCH_MAX_WORKERS,
     YOUTUBE_PREFETCH_MAX_WORKERS,
+    youtube_api_key,
 )
 from pipeline_management.checkpoint_utils import (
     publish_checkpoint,
@@ -479,6 +480,22 @@ def parse_arguments() -> argparse.Namespace:
 # 4. Main Function
 # =========================================================
 
+def summary_lines(
+    processed_count: int,
+    reaction_found_count: int,
+    *,
+    has_youtube_key: bool,
+) -> list[str]:
+    """체크포인트에서 이어받은 행까지 포함한, 저장된 Excel 기준의 요약."""
+    result = f"[댓글 단계 결과] 총 {processed_count}건 | 추출 {reaction_found_count}건"
+    if has_youtube_key:
+        return [result]
+    return [
+        "[경고] YOUTUBE_DATA_API_KEY가 없어 YouTube 댓글 링크를 수집하지 못했습니다.",
+        f"{result} | YouTube API 키 없음",
+    ]
+
+
 def main() -> None:
     run_started_at = time.monotonic()
 
@@ -613,6 +630,12 @@ def main() -> None:
     print("Done")
     print(f"Processed rows: {processed_count:,}")
     print(f"Consumer reaction URL found: {reaction_found_count:,}")
+    for line in summary_lines(
+        processed_count,
+        reaction_found_count,
+        has_youtube_key=bool(youtube_api_key()),
+    ):
+        print(line)
     print(f"Output file: {formatted_excel_path}")
     print(
         "[TIMING] consumer_reaction_url.py total elapsed: "

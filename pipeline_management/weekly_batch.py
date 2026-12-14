@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -15,6 +16,7 @@ from dotenv import load_dotenv
 from google.api_core.exceptions import NotFound
 from google.cloud import storage
 from slack_sdk import WebClient
+from slack_sdk.errors import SlackApiError
 from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
 from .checkpoint_utils import CHECKPOINT_STORAGE_PREFIX_ENV
@@ -52,6 +54,9 @@ from .stage_store import (
 )
 
 SEOUL = ZoneInfo("Asia/Seoul")
+YOUTUBE_KEY_MISSING = "YouTube API 키 없음"
+# Slack이 ok:false로 답해도 일부가 처리됐을 수 있는 서버 쪽 오류
+SLACK_UNCERTAIN_ERRORS = {"internal_error", "fatal_error", "request_timeout", "service_unavailable"}
 
 def previous_week(now: datetime) -> tuple[datetime, datetime]:
     today = now.astimezone(SEOUL).date()
@@ -65,15 +70,17 @@ def previous_week(now: datetime) -> tuple[datetime, datetime]:
 def record_result(line: str, results: dict[str, str]) -> None:
     # 각 모듈이 출력하는 요약 로그를 실행 상태 표의 '결과' 칸으로 옮긴다.
     counts = {key: int(value) for key, value in re.findall(r"'(\w+)': (\d+)", line)}
-    if line.startswith("Writing data to Excel... sheet=Raw Data"):
-        previous = int(re.sub(r"\D", "", results.get("sprinklr_export_excel.py", "0")))
-        results["sprinklr_export_excel.py"] = f"게시물 {previous + int(line.rsplit('rows=', 1)[1])}건"
+    if match := re.match(r"\[Sprinklr 저장 완료\] (게시물 \d+건)", line):
+        results["sprinklr_export_excel.py"] = match[1]
     elif line.startswith("Processed rows: "):
         # 댓글 단계도 같은 형식을 출력하므로 먼저 실행되는 정리 단계 값만 남긴다.
         results.setdefault("raw_to_processed.py", f"정리 {line.removeprefix('Processed rows: ')}건")
-    elif match := re.match(r"\[댓글 추출 완료\] 총 (\d+)건 \| 추출 (\d+)건 \| 미추출 (\d+)건", line):
-        total, found, missed = match.groups()
-        results["consumer_reaction_url.py"] = f"{total}건 중 {found}건 추출, {missed}건 미추출"
+    elif match := re.match(r"\[댓글 단계 결과\] 총 (\d+)건 \| 추출 (\d+)건", line):
+        total, found = map(int, match.groups())
+        text = f"{total}건 중 {found}건 추출, {total - found}건 미추출"
+        if YOUTUBE_KEY_MISSING in line:
+            text += f", {YOUTUBE_KEY_MISSING}"
+        results["consumer_reaction_url.py"] = text
     elif line.startswith("게시물 단위 처리 상태 요약:"):
         labels = {"ready": "파일", "llm_url_ready": "YouTube 링크", "ready_no_native_media": "미디어 없음"}
         parts = [f"{label} {counts.pop(key)}건" for key, label in labels.items() if key in counts]
@@ -132,6 +139,14 @@ def send_report(
     )
 
 
+def rejected_by_slack(exc: SlackApiError) -> bool:
+    """Slack이 요청을 처리하지 않았다고 확실히 답한 경우."""
+    status = exc.response.status_code
+    return status == 429 or (
+        status == 200 and exc.response.get("error") not in SLACK_UNCERTAIN_ERRORS
+    )
+
+
 def send_to_recipient(
     client: WebClient,
     bucket: storage.Bucket,
@@ -160,28 +175,42 @@ def send_to_recipient(
         )
         generation = state_blob.generation
 
+    def send_pending(name: str, send: Callable[[], Any]) -> Any:
+        # 갔는지 알 수 없는 실패는 pending을 남겨 중복 발송을 막는다.
+        state["pending"] = name
+        save_state()
+        try:
+            response = send()
+        except SlackApiError as exc:
+            if rejected_by_slack(exc):
+                del state["pending"]
+                save_state()
+            raise
+        del state["pending"]
+        return response
+
     if "message_ts" not in state:
         dm = client.conversations_open(users=recipient)["channel"]["id"]
-        state.update(channel=dm, pending="message")
-        save_state()
-        message = client.chat_postMessage(channel=dm, text=summary)
+        state["channel"] = dm
+        message = send_pending(
+            "message", lambda: client.chat_postMessage(channel=dm, text=summary)
+        )
         state["message_ts"] = message["ts"]
-        del state["pending"]
         save_state()
     for name, path in files.items():
         if name in state["sent"]:
             continue
-        state["pending"] = name
-        save_state()
-        client.files_upload_v2(
-            channel=state["channel"],
-            thread_ts=state["message_ts"],
-            file=str(path),
-            title=name,
-            request_file_info=False,
+        send_pending(
+            name,
+            lambda: client.files_upload_v2(
+                channel=state["channel"],
+                thread_ts=state["message_ts"],
+                file=str(path),
+                title=name,
+                request_file_info=False,
+            ),
         )
         state["sent"].append(name)
-        del state["pending"]
         save_state()
 
 
@@ -394,6 +423,9 @@ def publish_result(
             if file.startswith(f"{REPORT_DIR}/")
         )
         files = [report, name]
+    reaction = state.data["stages"].get("consumer_reaction_url.py", {})
+    if YOUTUBE_KEY_MISSING in (reaction.get("result") or ""):
+        notes.append("YOUTUBE_DATA_API_KEY가 없어 YouTube 댓글 링크가 빠졌습니다.")
     state.data["state"] = "failed" if failed else "succeeded"
     with TemporaryDirectory() as scratch:
         path = Path(scratch) / Path(name).name

@@ -549,7 +549,7 @@ def resolve_execution_directories(
             f"누락: {', '.join(missing_values)}\n"
             "전체 실행은 run_pipeline.py를 통해 시작하세요.\n"
             "기존 차수에서 이 모듈만 단독 실행하는 경우:\n"
-            "python media_extractor.py "
+            "python -m data_collection.media_extractor "
             '--output-dir "output\\260805_2차" '
             '--media-dir "media_output\\260805_2차"'
         )

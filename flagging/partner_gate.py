@@ -331,7 +331,7 @@ def build_gemini_judge(
     if str(BASE_DIR) not in sys.path:
         sys.path.insert(0, str(BASE_DIR))
 
-    import llm_analysis_pipeline as lap
+    from data_processing import llm_analysis_pipeline as lap
 
     client, types = lap.create_genai_client()
     config = types.GenerateContentConfig(
@@ -412,7 +412,7 @@ def judge_with_checkpoint(
 
     workers = ctx.workers
     if workers is None:
-        import llm_analysis_pipeline as lap
+        from data_processing import llm_analysis_pipeline as lap
 
         workers = lap.GEMINI_MAX_WORKERS
 

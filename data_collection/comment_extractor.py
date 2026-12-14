@@ -559,16 +559,20 @@ def _fetch_youtube_data(
     raise AssertionError("unreachable")
 
 
+def youtube_api_key() -> str:
+    return (
+        os.getenv("YOUTUBE_DATA_API_KEY")
+        or dotenv_values(PROJECT_ROOT / ".env").get("YOUTUBE_DATA_API_KEY")
+        or ""
+    ).strip()
+
+
 def extract_youtube_comment_url(post_url: str) -> str | None:
     video_id = _youtube_video_id_from_url(post_url)
     if not video_id:
         return None
 
-    api_key = (
-        os.getenv("YOUTUBE_DATA_API_KEY")
-        or dotenv_values(PROJECT_ROOT / ".env").get("YOUTUBE_DATA_API_KEY")
-        or ""
-    ).strip()
+    api_key = youtube_api_key()
     if not api_key:
         raise RuntimeError("YOUTUBE_DATA_API_KEY is missing.")
 

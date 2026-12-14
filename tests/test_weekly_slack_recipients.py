@@ -3,6 +3,8 @@ from threading import Lock
 
 import pytest
 from google.api_core.exceptions import NotFound, PreconditionFailed
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web import SlackResponse
 
 from pipeline_management import weekly_batch
 
@@ -136,3 +138,49 @@ def test_uncertain_slack_send_is_not_repeated(slack, monkeypatch, tmp_path, oper
         weekly_batch.send_report(*args)
     assert slack.messages == ["D-U1"]
     assert len(slack.uploads) == (operation == "files_upload_v2")
+
+
+def slack_error(status, error):
+    response = SlackResponse(
+        client=None, http_verb="POST", api_url="https://slack.com/api/x", req_args={},
+        data={"ok": False, "error": error}, headers={}, status_code=status,
+    )
+    return SlackApiError(error, response)
+
+
+@pytest.mark.parametrize("operation", ["chat_postMessage", "files_upload_v2"])
+@pytest.mark.parametrize(
+    "status, error, resendable",
+    [
+        (200, "missing_scope", True),
+        (200, "channel_not_found", True),
+        (429, "ratelimited", True),
+        (200, "internal_error", False),
+        (200, "fatal_error", False),
+        (200, "request_timeout", False),
+        (200, "service_unavailable", False),
+        (503, "service_unavailable", False),
+    ],
+)
+def test_resend_is_allowed_only_after_definite_rejection(
+    slack, monkeypatch, tmp_path, operation, status, error, resendable
+):
+    bucket = FakeBucket()
+    send = getattr(slack, operation)
+
+    def reject(**kwargs):
+        raise slack_error(status, error)
+
+    monkeypatch.setattr(slack, operation, reject)
+    args = (bucket, "run/01", {"report.xlsx": tmp_path / "report.xlsx"}, "summary", ["U1"], "token")
+    with pytest.raises(SlackApiError):
+        weekly_batch.send_report(*args)
+
+    monkeypatch.setattr(slack, operation, send)
+    if resendable:
+        weekly_batch.send_report(*args)
+        assert slack.messages == ["D-U1"]
+        assert slack.uploads == [("D-U1", "report.xlsx")]
+    else:
+        with pytest.raises(RuntimeError, match="Slack 발송 확인 필요"):
+            weekly_batch.send_report(*args)

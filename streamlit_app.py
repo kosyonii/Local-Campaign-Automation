@@ -43,7 +43,7 @@ REQUIRED_PROJECT_FILES = (
 
 BUZZ_VOLUME_REQUIRED_FILES = (
     "buzz_volume_adaptor.py",
-    "payload/buzz_volume_base_payload.json",
+    BUZZ_VOLUME_PAYLOAD.relative_to(PROJECT_ROOT).as_posix(),
 )
 
 MODULE_LABELS = {

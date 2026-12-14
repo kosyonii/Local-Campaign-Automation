@@ -9,13 +9,11 @@ from pipeline_management.run_report import write_run_status
 def test_stage_results_come_from_module_logs():
     results = {}
     for line in [
-        "Writing data to Excel... sheet=Raw Data_원문, rows=5",
-        "Writing data to Excel... sheet=Raw Data_전략법인, rows=12",
+        "[Sprinklr 저장 완료] 게시물 17건",
         "Processed rows: 16",
         "게시물 단위 처리 상태 요약: {'ready': 10, 'llm_url_ready': 4, 'ready_no_native_media': 2, 'failed': 1}",
-        "[댓글 추출 완료] 총 16건 | 추출 12건 | 미추출 4건",
-        "  - IG: 7건 | 추출 5건",
         "Processed rows: 99",  # 댓글 단계의 같은 형식 로그는 무시한다.
+        "[댓글 단계 결과] 총 16건 | 추출 12건",
         "API 처리 상태 요약: {'success': 14, 'api_failed': 1, 'skipped': 2}",
     ]:
         weekly_batch.record_result(line, results)

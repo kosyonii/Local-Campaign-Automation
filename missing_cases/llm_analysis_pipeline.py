@@ -173,9 +173,9 @@ OVERWRITE_EXISTING_TARGET_VALUES = False
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or default_gemini_model()
 
 TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.1"))
-MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "4096"))
+MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "32768"))
 MAX_RETRIES = int(os.getenv("GEMINI_MAX_RETRIES", "3"))
-GEMINI_MAX_WORKERS = int(os.getenv("GEMINI_MAX_WORKERS", "10"))
+GEMINI_MAX_WORKERS = int(os.getenv("GEMINI_MAX_WORKERS", "3"))
 
 # 로컬 파일을 inline bytes로 보낼 때의 프로그램 자체 안전 제한이다.
 MAX_TOTAL_INLINE_MB = int(os.getenv("MAX_TOTAL_INLINE_MB", "450"))
