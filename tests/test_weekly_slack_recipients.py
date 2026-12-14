@@ -13,6 +13,16 @@ class FakeBlob:
         self.lock = lock if lock is not None else Lock()
         self.generation = None
 
+    def exists(self):
+        return self.name in self.store
+
+    def delete(self):
+        with self.lock:
+            if self.name not in self.store:
+                raise NotFound(self.name)
+            del self.store[self.name]
+            self.generations.pop(self.name, None)
+
     def reload(self):
         with self.lock:
             if self.name not in self.store:
@@ -45,6 +55,9 @@ class FakeBucket:
 
     def blob(self, name):
         return FakeBlob(self.store, name, self.generations, self.lock)
+
+    def list_blobs(self, prefix):
+        return [self.blob(name) for name in list(self.store) if name.startswith(prefix)]
 
 
 class FakeSlack:
