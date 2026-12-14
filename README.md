@@ -673,6 +673,8 @@ uv run python -m missing_cases.run_pipeline
 - 예약은 Cloud Scheduler 두 개(`Asia/Seoul`)로 설정합니다. 월요일 01:00(`0 1 * * 1`)에 `--collect-only`로 수집해 GCS에 저장하고, 10:00(`0 10 * * 1`)에 `--deliver`로 저장된 마지막 차수를 Slack DM으로 발송합니다. 저장된 결과가 없으면 그 사실을 알립니다. 옵션 없이 실행하면 수집 후 바로 발송합니다. `SLACK_RECIPIENT_ID`에 멤버 ID를 쉼표로 여러 개 넣으면 각자 DM으로 받습니다. `gcloud`로 설정할 때는 쉼표가 변수 구분자이므로 `--update-env-vars "^;^SLACK_RECIPIENT_ID=U111,U222"`처럼 구분자를 바꿉니다.
 - `.env.example`의 환경변수를 Cloud Run Job에 설정합니다. `run_status`의 실행 상태 시트에 단계별 상태, 결과 건수, 시작·종료·소요 시간과 확인 사항을 기록합니다. 생성 실패 시에도 상태 Excel을 저장하고 Slack으로 발송합니다. Cloud Run 자체의 실행 실패는 별도 모니터링에서 확인합니다.
 - Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
+- Cloud Run에서 같은 조회 기간의 단일 단계를 재개하려면 `--resume-run <원본 차수> --resume-stage <단계>`를 사용합니다. 단계 값은 `sprinklr`, `raw`, `reaction`, `media`, `llm`입니다. 기존 기간을 지정할 때는 `--start "2026-12-07 00:00:00" --end "2026-12-13 23:59:59"`처럼 날짜와 시간 사이에 공백을 사용합니다.
+- `cloud.artifacts.checkpoints`가 켜진 상태에서 보관한 체크포인트와 입력이 있어야 재개할 수 있습니다. 재개 결과와 실행 상태는 새 차수에 저장되며, `runs/<새 차수>/resume.json`에서 단계별 결과 엑셀의 객체 경로를 확인할 수 있습니다. 재개 실행은 Slack으로 발송되지 않습니다.
 - 코드만 다시 배포할 때는 커밋한 뒤 Git Bash에서 `bash scripts/update_cloud_run.sh`를 실행합니다. 커밋된 코드로 이미지를 빌드해 Job의 이미지만 교체합니다. `--dry-run`으로 대상을 먼저 확인할 수 있습니다.
 
 ## 4. 시스템 요구사항
