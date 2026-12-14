@@ -288,6 +288,11 @@ def main() -> int:
     mode.add_argument("--resume-llm-run", type=int, help="Resume LLM from a prior run without sending")
     mode.add_argument("--resume-run", type=int, help="Source run number for a single-stage resume")
     parser.add_argument("--resume-stage", choices=RESUME_STAGES)
+    parser.add_argument(
+        "--allow-missing-llm-checkpoint",
+        action="store_true",
+        help="Start the LLM stage fresh when the source run has no LLM checkpoint",
+    )
     args = parser.parse_args()
     if bool(args.start) != bool(args.end):
         parser.error("Provide both --start and --end, or omit both.")
@@ -301,6 +306,8 @@ def main() -> int:
         parser.error("--resume-run must be a positive integer.")
     source_run = args.resume_llm_run if args.resume_run is None else args.resume_run
     resume_stage = "llm" if args.resume_llm_run is not None else args.resume_stage
+    if args.allow_missing_llm_checkpoint and resume_stage != "llm":
+        parser.error("--allow-missing-llm-checkpoint requires the llm resume stage.")
     resume_module = RESUME_STAGES[resume_stage] if resume_stage is not None else None
 
     requested = (args.start, args.end) if args.start else previous_week(datetime.now(SEOUL))
@@ -393,7 +400,10 @@ def main() -> int:
             stages[resume_module] = "실행 중"
             notes.append(f"재개 대상: {resume_module}, 원본 실행 {source_run:02d}차")
             try:
-                run_paths = restore_stage_inputs(bucket, source_path, resume_module, input_date, output_dir)
+                run_paths = restore_stage_inputs(
+                    bucket, source_path, resume_module, input_date, output_dir,
+                    args.allow_missing_llm_checkpoint,
+                )
             except (NotFound, ValueError) as exc:
                 print(f"재개 입력 복원 실패 ({source_path}): {exc}", flush=True)
                 raise
@@ -405,6 +415,7 @@ def main() -> int:
                     for stage in ("reaction", "media"):
                         upload_llm_inputs(bucket, state_path, RESUME_STAGES[stage], run_paths)
             checkpoint_env = REQUIRE_LLM_CHECKPOINT_ENV if resume_stage == "llm" else REQUIRE_CHECKPOINT_ENV
+            environment_overrides = {} if args.allow_missing_llm_checkpoint else {checkpoint_env: "1"}
             module_inputs = [start_text, end_text] if resume_stage == "sprinklr" else [input_date]
             run_module(
                 resume_module,
@@ -412,7 +423,7 @@ def main() -> int:
                 run_paths,
                 log_callback=log,
                 artifact_callback=publish_stage,
-                environment_overrides={checkpoint_env: "1"},
+                environment_overrides=environment_overrides,
             )
             stages[resume_module] = "성공"
     except Exception as exc:

@@ -76,11 +76,18 @@ def upload_stage_input(bucket: storage.Bucket, state_path: str, path: Path) -> N
 
 
 def restore_stage_inputs(
-    bucket: storage.Bucket, source_path: str, module: str, input_date: str, output_dir: Path,
+    bucket: storage.Bucket,
+    source_path: str,
+    module: str,
+    input_date: str,
+    output_dir: Path,
+    allow_missing_llm_checkpoint: bool = False,
 ) -> PipelineRunPaths:
     run_paths = PipelineRunPaths(input_date, 1, output_dir, MEDIA_ROOT / input_date)
     if module == RESUME_STAGES["llm"]:
-        return restore_llm_inputs(bucket, source_path, input_date, output_dir)
+        return restore_llm_inputs(
+            bucket, source_path, input_date, output_dir, allow_missing_llm_checkpoint
+        )
 
     source = stage_input_path(module, run_paths)
     if source is not None:
@@ -195,7 +202,11 @@ def upload_llm_inputs(
 
 
 def restore_llm_inputs(
-    bucket: storage.Bucket, source_path: str, input_date: str, output_dir: Path,
+    bucket: storage.Bucket,
+    source_path: str,
+    input_date: str,
+    output_dir: Path,
+    allow_missing_checkpoint: bool = False,
 ) -> PipelineRunPaths:
     prefix = f"{source_path}/llm-inputs"
     manifest = json.loads(bucket.blob(f"{prefix}/media.json").download_as_text())
@@ -207,7 +218,9 @@ def restore_llm_inputs(
     artifacts = build_expected_run_artifacts(run_paths)
     source = artifacts["media_result_excel"]
     checkpoint = checkpoint_json_path(source, "llm")
-    bucket.blob(f"{source_path}/checkpoints/{checkpoint.name}").download_to_filename(checkpoint)
+    checkpoint_blob = bucket.blob(f"{source_path}/checkpoints/{checkpoint.name}")
+    if not (allow_missing_checkpoint and not checkpoint_blob.exists()):
+        checkpoint_blob.download_to_filename(checkpoint)
     for path in (source, artifacts["formatted_excel"]):
         bucket.blob(f"{prefix}/{path.name}").download_to_filename(path)
     os.utime(source, ns=(source.stat().st_atime_ns, manifest["input_mtime_ns"]))

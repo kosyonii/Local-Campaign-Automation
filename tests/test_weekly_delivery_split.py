@@ -23,6 +23,9 @@ class Blob(FakeBlob):
     def upload_from_filename(self, path, **kwargs):
         self.store[self.name] = Path(path).read_bytes()
 
+    def exists(self):
+        return self.name in self.store
+
     def download_to_filename(self, path):
         if self.name not in self.store:
             raise NotFound(self.name)
@@ -169,6 +172,38 @@ def test_resume_restores_original_inputs_and_runs_only_llm(
     assert calls == (["llm_analysis_pipeline.py"] if checkpoint_exists else [])
     assert slack.uploads == []
     assert weekly_batch.latest_published_run(bucket, PREFIX) is None
+
+
+def test_llm_resume_can_start_fresh_without_checkpoint_when_allowed(env, monkeypatch, tmp_path):
+    bucket, slack, run = env
+    original = weekly_batch.PipelineRunPaths("261209", 1, tmp_path / "input", tmp_path / "261209")
+    original.output_dir.mkdir()
+    original.media_dir.mkdir()
+    artifacts = weekly_batch.build_expected_run_artifacts(original)
+    artifacts["media_result_excel"].write_bytes(b"input")
+    artifacts["formatted_excel"].write_bytes(b"target")
+    state = f"{PREFIX}/runs/01"
+    bucket.store[f"{state}/reservation.json"] = "{}"
+    cloud_artifacts.upload_llm_inputs(bucket, state, "media_extractor.py", original)
+    cloud_artifacts.upload_llm_inputs(bucket, state, "consumer_reaction_url.py", original)
+    original.media_dir.rmdir()
+
+    monkeypatch.setattr(cloud_artifacts, "MEDIA_ROOT", tmp_path)
+    monkeypatch.setattr(weekly_batch, "OUTPUT_ROOT", tmp_path / "output")
+    monkeypatch.setattr(weekly_batch, "gemini_api_key", lambda: "configured")
+    calls = []
+
+    def run_llm(module, inputs, run_paths, *, environment_overrides, artifact_callback, **kwargs):
+        calls.append((module, environment_overrides))
+        restored = weekly_batch.build_expected_run_artifacts(run_paths)
+        assert not checkpoint_json_path(restored["media_result_excel"], "llm").exists()
+        restored["llm_completed_excel"].write_bytes(b"report")
+        artifact_callback(module, run_paths)
+
+    monkeypatch.setattr(weekly_batch, "run_module", run_llm)
+    assert run("--resume-llm-run", "1", "--allow-missing-llm-checkpoint") == 0
+    assert calls == [("llm_analysis_pipeline.py", {})]
+    assert slack.uploads == []
 
 
 @pytest.mark.parametrize("stage", ["sprinklr", "raw", "reaction", "media"])
