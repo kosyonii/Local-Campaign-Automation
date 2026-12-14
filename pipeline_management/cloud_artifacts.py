@@ -48,6 +48,9 @@ def artifact_settings() -> tuple[bool, bool]:
 
 def upload_checkpoints(prefix: str, paths: tuple[Path, ...]) -> None:
     bucket = storage.Client().bucket(os.environ["CAMPAIGN_RESULT_BUCKET"])
+    for path in paths:
+        if path.is_file():
+            bucket.blob(f"{prefix}/{path.name}").upload_from_filename(path)
     if len(paths) > 1:
         with TemporaryDirectory() as scratch:
             archive_path = Path(scratch) / "checkpoint.tar"
@@ -55,9 +58,6 @@ def upload_checkpoints(prefix: str, paths: tuple[Path, ...]) -> None:
                 for path in paths:
                     archive.add(path, arcname=path.name)
             bucket.blob(f"{prefix}/{paths[0].name}.tar").upload_from_filename(archive_path)
-    for path in paths:
-        if path.is_file():
-            bucket.blob(f"{prefix}/{path.name}").upload_from_filename(path)
 
 
 def stage_input_path(module_name: str, run_paths: PipelineRunPaths) -> Path | None:

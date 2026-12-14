@@ -16,7 +16,7 @@ from pipeline_management.checkpoint_utils import (
 )
 from tests.test_weekly_slack_recipients import FakeBlob, FakeBucket, FakeSlack
 
-PREFIX = "weekly/2026-12-09"
+PREFIX = "weekly/2026-12-09T000000--2026-12-09T235959"
 
 
 class Blob(FakeBlob):
@@ -34,10 +34,10 @@ class Blob(FakeBlob):
 
 class Bucket(FakeBucket):
     def blob(self, name):
-        return Blob(self.store, name)
+        return Blob(self.store, name, self.generations, self.lock)
 
     def list_blobs(self, prefix):
-        return [Blob(self.store, name) for name in list(self.store) if name.startswith(prefix)]
+        return [self.blob(name) for name in list(self.store) if name.startswith(prefix)]
 
 
 @pytest.fixture
@@ -58,8 +58,8 @@ def env(monkeypatch):
     monkeypatch.setenv("SLACK_RECIPIENT_ID", "U1")
     monkeypatch.setenv("SLACK_BOT_TOKEN", "t")
 
-    def run(*flags):
-        argv = ["weekly_batch", "--start", "2026-12-09 00:00:00", "--end", "2026-12-09 23:59:59", *flags]
+    def run(*flags, start="2026-12-09 00:00:00", end="2026-12-09 23:59:59"):
+        argv = ["weekly_batch", "--start", start, "--end", end, *flags]
         monkeypatch.setattr("sys.argv", argv)
         return weekly_batch.main()
 
@@ -73,6 +73,25 @@ def test_collect_only_saves_results_without_slack(env, monkeypatch):
     assert run("--collect-only") == 1
     assert f"{PREFIX}/runs/01/manifest.json" in bucket.store
     assert slack.messages == []
+
+
+def test_run_numbers_are_scoped_to_exact_start_and_end(env, monkeypatch):
+    bucket, _, run = env
+    monkeypatch.setattr(weekly_batch, "gemini_api_key", lambda: "")
+
+    assert run("--collect-only") == 1
+    assert run("--collect-only", start="2026-12-09 00:00:15", end="2026-12-09 23:59:20") == 1
+    assert run("--collect-only", start="2026-12-09 09:00:00") == 1
+    assert run("--collect-only", end="2026-12-09 23:00:00") == 1
+
+    assert {
+        name for name in bucket.store if name.endswith("/reservation.json")
+    } == {
+        f"{PREFIX}/runs/01/reservation.json",
+        f"{PREFIX}/runs/02/reservation.json",
+        "weekly/2026-12-09T090000--2026-12-09T235959/runs/01/reservation.json",
+        "weekly/2026-12-09T000000--2026-12-09T230059/runs/01/reservation.json",
+    }
 
 
 def test_weekly_failure_logs_stage_and_exception_chain_to_stderr(env, monkeypatch, capsys):
@@ -230,17 +249,45 @@ def test_cloud_resume_runs_only_requested_stage(env, monkeypatch, tmp_path, stag
 def test_deliver_sends_latest_published_run_once(env):
     bucket, slack, run = env
     for number in (1, 2):
-        name = f"status_{number:02d}.xlsx"
+        name = f"campaign_llm_completed_{number:02d}.xlsx"
         bucket.store[f"{PREFIX}/{name}"] = "file"
-        bucket.store[f"{PREFIX}/runs/{number:02d}/manifest.json"] = json.dumps(
-            {"files": [name], "summary": f"run {number}"}
-        )
-    bucket.store[f"{PREFIX}/runs/03/reservation.json"] = "{}"  # 끝나지 않은 실행
+        manifest = {"files": [name], "summary": f"run {number}"}
+        if number == 2:
+            manifest["succeeded"] = True
+        bucket.store[f"{PREFIX}/runs/{number:02d}/manifest.json"] = json.dumps(manifest)
+    bucket.store[f"{PREFIX}/runs/03/manifest.json"] = json.dumps(
+        {"files": ["status_03.xlsx"], "summary": "failed", "succeeded": False}
+    )
+    bucket.store[f"{PREFIX}/runs/04/manifest.json"] = json.dumps(
+        {"files": ["status_04.xlsx"], "summary": "legacy failure"}
+    )
+    bucket.store[f"{PREFIX}/runs/05/reservation.json"] = "{}"
 
     assert run("--deliver") == 0
     assert run("--deliver") == 0
     assert slack.texts == ["run 2"]
-    assert slack.uploads == [("D-U1", "status_02.xlsx")]
+    assert slack.uploads == [("D-U1", "campaign_llm_completed_02.xlsx")]
+
+
+def test_checkpoint_upload_error_preserves_previous_remote_snapshot(
+    env, monkeypatch, tmp_path, capsys
+):
+    bucket, _, _ = env
+    prefix = f"{PREFIX}/runs/01/checkpoints"
+    monkeypatch.setenv(CHECKPOINT_STORAGE_PREFIX_ENV, prefix)
+    path = tmp_path / "checkpoint.json"
+    checkpoint = PeriodicCheckpoint(path, "input")
+    assert checkpoint.maybe_save(lambda: {"results": [1]}, force=True)
+    remote_before = bucket.store[f"{prefix}/{path.name}"]
+
+    def unavailable(*args, **kwargs):
+        raise OSError("upload interrupted")
+
+    monkeypatch.setattr(Blob, "upload_from_filename", unavailable)
+    assert checkpoint.maybe_save(lambda: {"results": [1, 2]}, force=True)
+    assert json.loads(path.read_text(encoding="utf-8"))["results"] == [1, 2]
+    assert bucket.store[f"{prefix}/{path.name}"] == remote_before
+    assert "버킷 저장 실패" in capsys.readouterr().err
 
 
 def test_deliver_without_results_notifies_and_fails(env):
@@ -248,6 +295,18 @@ def test_deliver_without_results_notifies_and_fails(env):
 
     assert run("--deliver") == 1
     assert "수집 결과 없음" in slack.texts[0]
+
+
+def test_deliver_does_not_select_success_from_a_different_period(env):
+    bucket, slack, run = env
+    other_period = "weekly/2026-12-09T090000--2026-12-09T235959"
+    bucket.store[f"{other_period}/runs/02/manifest.json"] = json.dumps(
+        {"files": ["campaign_llm_completed_02.xlsx"], "summary": "other period", "succeeded": True}
+    )
+
+    assert run("--deliver") == 1
+    assert "수집 결과 없음" in slack.texts[0]
+    assert slack.uploads == []
 
 
 @pytest.mark.parametrize("enabled", [True, False])

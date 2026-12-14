@@ -1,28 +1,50 @@
+from threading import Lock
+
 import pytest
-from google.api_core.exceptions import NotFound
+from google.api_core.exceptions import NotFound, PreconditionFailed
 
 from pipeline_management import weekly_batch
 
 
 class FakeBlob:
-    def __init__(self, store, name):
+    def __init__(self, store, name, generations=None, lock=None):
         self.store, self.name = store, name
+        self.generations = generations if generations is not None else {}
+        self.lock = lock if lock is not None else Lock()
+        self.generation = None
 
-    def download_as_text(self):
-        if self.name not in self.store:
-            raise NotFound(self.name)
-        return self.store[self.name]
+    def reload(self):
+        with self.lock:
+            if self.name not in self.store:
+                raise NotFound(self.name)
+            self.generation = self.generations.get(self.name, 1)
+
+    def download_as_text(self, if_generation_match=None):
+        with self.lock:
+            if self.name not in self.store:
+                raise NotFound(self.name)
+            if if_generation_match is not None and if_generation_match != self.generations.get(self.name, 1):
+                raise PreconditionFailed(self.name)
+            return self.store[self.name]
 
     def upload_from_string(self, data, **kwargs):
-        self.store[self.name] = data
+        with self.lock:
+            current = self.generations.get(self.name, 1) if self.name in self.store else 0
+            expected = kwargs.get("if_generation_match")
+            if expected is not None and expected != current:
+                raise PreconditionFailed(self.name)
+            self.store[self.name] = data
+            self.generation = self.generations[self.name] = current + 1
 
 
 class FakeBucket:
     def __init__(self):
         self.store = {}
+        self.generations = {}
+        self.lock = Lock()
 
     def blob(self, name):
-        return FakeBlob(self.store, name)
+        return FakeBlob(self.store, name, self.generations, self.lock)
 
 
 class FakeSlack:
@@ -72,3 +94,22 @@ def test_each_recipient_gets_own_dm_and_failure_does_not_block_others(slack, tmp
     weekly_batch.send_report(bucket, "run/01", files, "summary", ["U1", "U2"], "token")
     assert slack.messages == ["D-U2", "D-U1"]
     assert slack.uploads == [("D-U2", "report.xlsx"), ("D-U1", "report.xlsx")]
+
+
+@pytest.mark.parametrize("operation", ["chat_postMessage", "files_upload_v2"])
+def test_uncertain_slack_send_is_not_repeated(slack, monkeypatch, tmp_path, operation):
+    bucket = FakeBucket()
+    send = getattr(slack, operation)
+
+    def disconnect_after_send(**kwargs):
+        send(**kwargs)
+        raise ConnectionError("response lost")
+
+    monkeypatch.setattr(slack, operation, disconnect_after_send)
+    args = (bucket, "run/01", {"report.xlsx": tmp_path / "report.xlsx"}, "summary", ["U1"], "token")
+    with pytest.raises(ConnectionError):
+        weekly_batch.send_report(*args)
+    with pytest.raises(RuntimeError, match="Slack 발송 확인 필요"):
+        weekly_batch.send_report(*args)
+    assert slack.messages == ["D-U1"]
+    assert len(slack.uploads) == (operation == "files_upload_v2")

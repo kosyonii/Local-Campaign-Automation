@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -27,9 +28,21 @@ def publish_checkpoint(*paths: Path) -> None:
     if not prefix:
         return
 
+    from google.api_core.exceptions import GoogleAPIError
+    from google.auth.exceptions import GoogleAuthError
+    from requests.exceptions import RequestException
+
     from .cloud_artifacts import upload_checkpoints
 
-    upload_checkpoints(prefix, paths)
+    try:
+        upload_checkpoints(prefix, paths)
+    except (GoogleAPIError, GoogleAuthError, OSError, RequestException) as exc:
+        print(
+            f"[CHECKPOINT] 버킷 저장 실패 ({prefix}/{paths[0].name}). "
+            f"마지막으로 저장된 버킷 체크포인트를 유지하고 실행을 계속합니다: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def source_fingerprint(*paths: Path) -> str:

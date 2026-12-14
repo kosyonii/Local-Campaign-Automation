@@ -142,11 +142,8 @@ def write_status(
 
 
 def create_slack_client(token: str) -> WebClient:
-    client = WebClient(token=token)
     # 429는 Slack이 요청을 처리하지 않은 것이므로 다시 보내도 중복되지 않는다.
-    # 5xx는 이미 전달됐을 수 있어 자동 재시도하지 않는다(--resend-run 사용).
-    client.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
-    return client
+    return WebClient(token=token, retry_handlers=[RateLimitErrorRetryHandler(max_retry_count=3)])
 
 
 def parse_recipients(value: str) -> list[str]:
@@ -194,15 +191,37 @@ def send_to_recipient(
 ) -> None:
     state_blob = bucket.blob(f"{state_path}/delivery-{recipient}.json")
     try:
-        state = json.loads(state_blob.download_as_text())
+        state_blob.reload()
     except NotFound:
+        generation = 0
+        state = {"sent": []}
+    else:
+        generation = state_blob.generation
+        state = json.loads(state_blob.download_as_text(if_generation_match=generation))
+
+    if "pending" in state:
+        raise RuntimeError(f"Slack 발송 확인 필요 ({state_blob.name}, {state['pending']})")
+
+    def save_state() -> None:
+        nonlocal generation
+        state_blob.upload_from_string(
+            json.dumps(state), content_type="application/json", if_generation_match=generation
+        )
+        generation = state_blob.generation
+
+    if "message_ts" not in state:
         dm = client.conversations_open(users=recipient)["channel"]["id"]
+        state.update(channel=dm, pending="message")
+        save_state()
         message = client.chat_postMessage(channel=dm, text=summary)
-        state = {"channel": dm, "message_ts": message["ts"], "sent": []}
-        state_blob.upload_from_string(json.dumps(state), content_type="application/json")
+        state["message_ts"] = message["ts"]
+        del state["pending"]
+        save_state()
     for name, path in files.items():
         if name in state["sent"]:
             continue
+        state["pending"] = name
+        save_state()
         client.files_upload_v2(
             channel=state["channel"],
             thread_ts=state["message_ts"],
@@ -211,7 +230,8 @@ def send_to_recipient(
             request_file_info=False,
         )
         state["sent"].append(name)
-        state_blob.upload_from_string(json.dumps(state), content_type="application/json")
+        del state["pending"]
+        save_state()
 
 
 def notify(recipients: list[str], token: str, text: str) -> None:
@@ -227,14 +247,21 @@ def notify(recipients: list[str], token: str, text: str) -> None:
 
 def latest_published_run(bucket: storage.Bucket, prefix: str) -> int | None:
     state_prefix = f"{prefix}/runs/"
-    return max(
-        (
-            int(blob.name.removeprefix(state_prefix).split("/", 1)[0])
-            for blob in bucket.list_blobs(prefix=state_prefix)
-            if blob.name.endswith("/manifest.json")
-        ),
-        default=None,
+    candidates = (
+        (int(blob.name.removeprefix(state_prefix).split("/", 1)[0]), blob)
+        for blob in bucket.list_blobs(prefix=state_prefix)
+        if blob.name.endswith("/manifest.json")
     )
+    for run, blob in sorted(candidates, key=lambda candidate: candidate[0], reverse=True):
+        manifest = json.loads(blob.download_as_text())
+        # Older manifests have no success field. Only a finished report qualifies.
+        if "succeeded" in manifest:
+            succeeded = manifest["succeeded"]
+        else:
+            succeeded = any(name.endswith(f"_llm_completed_{run:02d}.xlsx") for name in manifest["files"])
+        if succeeded:
+            return run
+    return None
 
 
 def deliver_run(
@@ -279,7 +306,7 @@ def main() -> int:
     requested = (args.start, args.end) if args.start else previous_week(datetime.now(SEOUL))
     start, end, start_text, end_text = normalize_pipeline_datetimes(*requested)
     period = f"{start_text} ~ {end_text} KST"
-    prefix = f"weekly/{start:%Y-%m-%d}"
+    prefix = f"weekly/{start:%Y-%m-%dT%H%M%S}--{end:%Y-%m-%dT%H%M%S}"
     bucket = storage.Client().bucket(os.environ["CAMPAIGN_RESULT_BUCKET"])
     recipients = parse_recipients(os.environ["SLACK_RECIPIENT_ID"])
     token = os.environ["SLACK_BOT_TOKEN"]
@@ -312,7 +339,7 @@ def main() -> int:
         record_timing(line, timings, datetime.now(SEOUL))
         record_result(line, results)
 
-    def publish_stage(module_name: str, run_paths: PipelineRunPaths) -> None:
+    def store_stage_artifacts(module_name: str, run_paths: PipelineRunPaths) -> None:
         if save_checkpoints:
             upload_llm_inputs(bucket, state_path, module_name, run_paths)
             artifacts = build_expected_run_artifacts(run_paths)
@@ -326,6 +353,12 @@ def main() -> int:
             )
             if resume_module is not None:
                 resume_artifacts.extend(uploaded)
+
+    def publish_stage(module_name: str, run_paths: PipelineRunPaths) -> None:
+        try:
+            store_stage_artifacts(module_name, run_paths)
+        except Exception as exc:
+            raise RuntimeError(f"단계 결과 저장 실패 ({module_name})") from exc
 
     report: Path | None = None
     failed = False
@@ -418,6 +451,7 @@ def main() -> int:
             for name, path in files.items():
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
+            print(f"실행 결과 파일 저장 실패 ({state_path}): {exc}", file=sys.stderr, flush=True)
             if not collect_only:
                 notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n조회 기간: {period}\n{type(exc).__name__}")
             raise
@@ -426,7 +460,7 @@ def main() -> int:
         if notes:
             summary += "\n" + "\n".join(notes)
         manifest_name = "resume.json" if resume_module is not None else "manifest.json"
-        manifest = {"files": list(files), "summary": summary}
+        manifest = {"files": list(files), "summary": summary, "succeeded": not failed}
         if resume_module is not None:
             manifest.update(
                 source_run=source_run, stage=resume_stage, failed=failed, stage_files=resume_artifacts
