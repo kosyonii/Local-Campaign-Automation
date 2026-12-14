@@ -75,6 +75,32 @@ def test_collect_only_saves_results_without_slack(env, monkeypatch):
     assert slack.messages == []
 
 
+def test_weekly_failure_logs_stage_and_exception_chain_to_stderr(env, monkeypatch, capsys):
+    bucket, slack, run = env
+
+    def fail_pipeline(*args, progress_callback, **kwargs):
+        progress_callback(weekly_batch.PipelineProgress(5, 5, "llm_analysis_pipeline.py", "started"))
+        try:
+            raise ValueError("Gemini response parsing failed")
+        except ValueError as exc:
+            raise RuntimeError("LLM stage failed") from exc
+
+    monkeypatch.setattr(weekly_batch, "gemini_api_key", lambda: "configured")
+    monkeypatch.setattr(weekly_batch, "run_local_campaign_pipeline", fail_pipeline)
+
+    assert run("--collect-only") == 1
+    captured = capsys.readouterr()
+    assert f"{PREFIX}/runs/01" in captured.err
+    assert "llm_analysis_pipeline.py" in captured.err
+    assert "Traceback (most recent call last)" in captured.err
+    assert "ValueError: Gemini response parsing failed" in captured.err
+    assert "RuntimeError: LLM stage failed" in captured.err
+    assert "실패 유형 RuntimeError" in captured.out
+    manifest = json.loads(bucket.store[f"{PREFIX}/runs/01/manifest.json"])
+    assert "Gemini response parsing failed" not in manifest["summary"]
+    assert slack.messages == []
+
+
 @pytest.mark.parametrize("checkpoint_exists", [True, False])
 def test_resume_restores_original_inputs_and_runs_only_llm(
     env, monkeypatch, tmp_path, checkpoint_exists

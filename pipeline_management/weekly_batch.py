@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import traceback
 from collections.abc import Callable
 from datetime import datetime, time, timedelta
@@ -388,7 +389,14 @@ def main() -> int:
             stages[module] = "실패" if len(incomplete) == 1 else "완료 기록 없음"
         notes.append(f"실패 유형 {type(exc).__name__}. Cloud Run 실행 로그에서 오류와 실패 단계를 확인하세요.")
         print(notes[-1], flush=True)
-        print(f"실패 상세: {type(exc).__name__}: {exc}\n{traceback.format_exc()}", flush=True)
+        active_stages = ", ".join(incomplete)
+        print(
+            f"실패 상세 ({state_path}, 실행 중 단계: {active_stages or '없음'})",
+            file=sys.stderr,
+            flush=True,
+        )
+        traceback.print_exception(exc, file=sys.stderr)
+        sys.stderr.flush()
     finally:
         if previous_checkpoint_prefix is None:
             os.environ.pop(CHECKPOINT_STORAGE_PREFIX_ENV, None)
