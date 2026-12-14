@@ -28,7 +28,7 @@
 |---|---|---|
 | Git | 최신 | `git --version` |
 | Python | **3.14 이상** (`pyproject.toml` 기준) | `python --version` |
-| Microsoft Edge | 최신 (Windows 기본 포함, X·Facebook 댓글 수집에 사용) | 시작 메뉴에서 확인 |
+| Microsoft Edge | 최신 (Windows 기본 포함, Facebook 댓글 수집에 사용) | 시작 메뉴에서 확인 |
 | VS Code | 선택 | |
 | uv | 선택, 권장 (패키지 설치가 빠르고 버전이 고정됨) | `uv --version` |
 
@@ -173,9 +173,12 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 | 단계 | 파일 | 하는 일 |
 |---|---|---|
 | 1 | `sprinklr_export_excel.py` | Sprinklr에서 Raw 데이터 추출 |
-| 2 | `raw_to_processed.py` | Raw Excel 정제 |
+| 2a | `raw_to_processed.py` | Raw Excel 정제 |
+| 2b | `consumer_reaction_url.py` | 게시물별 소비자 댓글·답글 링크를 정제본의 URL 컬럼에 추가 |
 | 3 | `media_extractor.py` | 게시물 이미지·영상 다운로드 |
 | 4 | `llm_analysis_pipeline.py` | Gemini 분석 |
+
+2b와 3단계는 동시에 실행됩니다.
 
 다른 탭: `Missing Cases`(누락건 보완), `Individual Module`(단계별 재실행), `Buzz Volume`(별도 실행). 사용법은 이 문서 3.2~3.4절을 참고합니다.
 
@@ -203,8 +206,11 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 # 1단계 (조회 시작/종료 시각을 끊기기 전과 똑같이 입력)
 uv run python -m data_collection.sprinklr_export_excel --output-dir "output\260927"
 
-# 2단계 (작업 날짜 260927 입력)
+# 2a단계 (작업 날짜 260927 입력)
 uv run python -m data_processing.raw_to_processed --output-dir "output\260927"
+
+# 2b단계 (작업 날짜 260927 입력)
+uv run python -m data_collection.consumer_reaction_url --output-dir "output\260927"
 
 # 3단계 (작업 날짜 260927 입력)
 uv run python -m data_collection.media_extractor --output-dir "output\260927" --media-dir "media_output\260927"
@@ -216,7 +222,8 @@ uv run python -m data_processing.llm_analysis_pipeline --output-dir "output\2609
 - 1단계는 **끊기기 전과 같은 시각**을 입력해야 이어집니다(다르면 처음부터 시작).
 - 체크포인트는 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 정상 완료되면 자동 삭제되므로 직접 지우지 않습니다.
 - 4단계는 성공한 Gemini 호출은 다시 하지 않고 실패한 행만 재시도합니다.
-- 입력 파일이 바뀌었으면 옛 체크포인트는 자동으로 무시됩니다.
+- 2b·3·4단계는 입력 파일의 내용이 바뀌었으면 옛 체크포인트를 자동으로 무시합니다. 수정 시각만 달라진 경우는 같은 입력으로 봅니다.
+- 2a단계는 로컬에서 입력 변경을 확인하지 않습니다. 1단계를 다시 만든 뒤에는 `output` 실행 폴더의 `.…_v01_formatted.checkpoint.xlsx`, `.…_v01_formatted.checkpoint.json`을 지우고 실행합니다.
 - 이미 완성된 결과를 일부러 다시 만들 때만 `--overwrite`(1~3단계), `--overwrite-results`(4단계)를 붙입니다.
 
 ---
@@ -262,21 +269,22 @@ pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을
 
 본 프로젝트는 Sprinklr에서 Local Campaign 데이터를 추출하고, 데이터를 정제한 뒤 게시물의 이미지·영상 미디어를 확보하여 LLM 분석 결과까지 생성하는 자동화 파이프라인입니다.
 
-`run_pipeline.py`는 다음 4개 모듈을 순서대로 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
+`run_pipeline.py`는 다음 5개 모듈을 실행합니다. 2b와 3단계는 동시에 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
 
 ```text
 run_pipeline.py
     │
     ├─ [1] sprinklr_export_excel.py
-    ├─ [2] raw_to_processed.py
-    ├─ [3] media_extractor.py
+    ├─ [2a] raw_to_processed.py
+    ├─ [2b] consumer_reaction_url.py   # 3단계와 동시 실행
+    ├─ [3] media_extractor.py
     └─ [4] llm_analysis_pipeline.py
 ```
 
 각 단계의 주요 역할은 다음과 같습니다.
 
 1. Sprinklr API에서 Local Campaign Raw 데이터 추출
-2. Raw Excel을 분석 가능한 형태로 전처리
+2. Raw Excel을 분석 가능한 형태로 전처리(2a)하고 소비자 댓글·답글 링크를 추가(2b)
 3. 게시물별 이미지 및 영상 파일 추출
 4. 프롬프트와 미디어를 LLM에 전달하여 분석 결과 생성
 
@@ -310,7 +318,7 @@ run_pipeline.py
 
 4. **중간에 끊긴 단계는 같은 명령으로 다시 실행하면 이어서 처리합니다.**
    - 1, 2a, 2b, 3, 4단계에 체크포인트가 있으며, 정상 완료되면 자동으로 삭제됩니다.
-   - 저장 위치는 각 단계 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 입력 파일이 바뀌면 옛 체크포인트는 무시하고 처음부터 시작합니다.
+   - 저장 위치는 각 단계 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 입력이 바뀌었을 때의 처리는 단계마다 다르며 위 "중간에 끊겼을 때" 장을 따릅니다.
    - 저장 단위: 1단계는 위젯 하나가 끝날 때마다, 2a/2b는 3분마다, 3단계는 단계 종료 시점과 다운로드 중 3분마다(TikTok·gallery-dl 단계는 단계 종료 시점만), 4단계는 성공한 Gemini 결과를 3분마다 저장합니다. 4단계는 성공한 행을 다시 호출하지 않고 실패한 행만 재시도합니다.
 
 ## 2. 전체 Workflow
@@ -337,14 +345,20 @@ run_pipeline.py
         └─ Raw Excel 생성
         │
         ▼
-[2] raw_to_processed.py
-        │
-        ├─ 필요한 컬럼 선택 및 정리
+[2a] raw_to_processed.py
+        │
+        ├─ 필요한 컬럼 선택 및 정리
         ├─ 데이터 형식 표준화
         ├─ 분석 대상 행 생성
-        └─ Processed Excel 생성
-        │
-        ▼
+        └─ Processed Excel 생성
+        │
+        ▼
+[2b] consumer_reaction_url.py — 3단계와 동시 실행
+        │
+        ├─ 게시물별 소비자 댓글·답글 링크 조회
+        └─ Processed Excel의 URL 컬럼 갱신
+        │
+        ▼
 [3] media_extractor.py
         │
         ├─ 플랫폼별 미디어 추출 전략 적용
@@ -481,6 +495,24 @@ python -m data_processing.raw_to_processed `
 ```powershell
 uv run python -m data_processing.raw_to_processed `
   --output-dir "output\260805_2차"
+```
+
+실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
+
+#### 2b단계(소비자 반응 링크) 단독 실행
+
+2단계 결과인 Processed Excel의 URL 컬럼을 직접 갱신합니다.
+
+```powershell
+python -m data_collection.consumer_reaction_url `
+  --output-dir "output\260805_2차"
+```
+
+`uv` 환경:
+
+```powershell
+uv run python -m data_collection.consumer_reaction_url `
+  --output-dir "output\260805_2차"
 ```
 
 실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
@@ -671,7 +703,7 @@ uv run python -m missing_cases.run_pipeline
 
 - 기본 조회 기간은 한국시간 기준 지난주 월요일 00:00:00부터 일요일 23:59:59까지입니다. 수동 실행에서 `--start`와 `--end`를 함께 지정할 수 있습니다.
 - 버킷 경로는 한국시간 기준 `weekly/<시작일T시분초>--<종료일T시분초>/`입니다. 예를 들어 `weekly/2026-12-07T000000--2026-12-13T235959/`에 같은 조회 기간의 차수를 순서대로 저장합니다. 기존 조회 규칙에 따라 시작 초는 `00`, 종료 초는 `59`로 정규화합니다. 정규화한 시작·종료 시각 중 하나라도 다르면 별도 경로에서 1차부터 시작합니다.
-- 예약은 Cloud Scheduler 두 개(`Asia/Seoul`)로 설정합니다. 월요일 01:00(`0 1 * * 1`)에 `--collect-only`로 수집해 GCS에 저장하고, 10:00(`0 10 * * 1`)에 `--deliver`로 저장된 마지막 차수를 Slack DM으로 발송합니다. 저장된 결과가 없으면 그 사실을 알립니다. 옵션 없이 실행하면 수집 후 바로 발송합니다. `SLACK_RECIPIENT_ID`에 멤버 ID를 쉼표로 여러 개 넣으면 각자 DM으로 받습니다. `gcloud`로 설정할 때는 쉼표가 변수 구분자이므로 `--update-env-vars "^;^SLACK_RECIPIENT_ID=U111,U222"`처럼 구분자를 바꿉니다.
+- 예약은 Cloud Scheduler 두 개(`Asia/Seoul`)로 설정합니다. 월요일 01:00(`0 1 * * 1`)에 `--collect-only`로 수집해 GCS에 저장하고, 10:00(`0 10 * * 1`)에 `--deliver`로 마지막 성공 차수를 Slack DM으로 발송합니다. 성공한 차수가 없으면 그 사실을 알립니다. 옵션 없이 실행하면 수집 후 바로 발송합니다. `SLACK_RECIPIENT_ID`에 멤버 ID를 쉼표로 여러 개 넣으면 각자 DM으로 받습니다. `gcloud`로 설정할 때는 쉼표가 변수 구분자이므로 `--update-env-vars "^;^SLACK_RECIPIENT_ID=U111,U222"`처럼 구분자를 바꿉니다.
 - `.env.example`의 환경변수를 Cloud Run Job에 설정합니다. `run_status`의 실행 상태 시트에 단계별 상태, 시도 횟수, 결과 건수, 시작·종료·소요 시간과 확인 사항을 기록합니다. 실패한 시도가 있으면 `재시도 기록` 표에 시도, 단계, 시작 시각, 실패 유형과 사유를 남깁니다. Cloud Run 자체의 실행 실패는 별도 모니터링에서 확인합니다.
 - 실행이 중간에 죽으면 Cloud Run이 다시 시작하고, 같은 차수에서 끝난 단계를 건너뛴 뒤 남은 단계를 중간 저장 지점부터 이어서 실행합니다. 재시도 횟수와 시도당 제한 시간은 `config.yaml`의 `cloud.max_retries`(2회, 총 3번)와 `cloud.task_timeout_seconds`(7200초)입니다. 중간 시도의 실패는 로그와 시도 이력만 남기고, 마지막 시도까지 실패하면 상태 Excel을 저장하고 발송합니다(`--collect-only`는 저장만 합니다). 10:00에 성공한 차수가 없으면 "수집 결과 없음" 알림에 가장 최근 차수의 `run_status`를 첨부합니다.
 - 차수 폴더의 구조는 다음과 같습니다. 같은 파일은 한 번만 저장하며, 다음 단계는 앞 단계 폴더에서 가져옵니다.
@@ -691,7 +723,7 @@ uv run python -m missing_cases.run_pipeline
 - Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
 - 성공하지 못한 차수를 손으로 이어서 실행할 때는 `--resume-run <차수>`를 사용합니다. 남은 단계를 끝까지 실행하고 발송하며, `--collect-only`를 함께 주면 저장만 합니다. 반드시 Cloud Run Job에서 실행합니다(`gcloud run jobs execute slcc-local-campaign-weekly --project slcc-buzz-agent-dev --region us-central1 --args="--resume-run,<차수>"`). 내 PC에서 실행하면 저장된 미디어 경로가 맞지 않아 미디어가 있는 게시물의 LLM 분석이 빠진 결과가 성공으로 처리될 수 있습니다. 이미 성공한 차수에는 쓸 수 없으며, 다시 돌리려면 새 차수로 처음부터 실행합니다. 기존 기간을 지정할 때는 `--start "2026-12-07 00:00:00" --end "2026-12-13 23:59:59"`처럼 날짜와 시간 사이에 공백을 사용합니다.
 - `status.json`이 없는 이전 구조의 차수는 재개하거나 재발송할 수 없습니다. 새 코드는 그 주 발송이 끝난 뒤에 배포합니다.
-- 코드만 다시 배포할 때는 커밋한 뒤 Git Bash에서 `bash scripts/update_cloud_run.sh`를 실행합니다. 커밋된 코드로 이미지를 빌드해 Job의 이미지를 교체하고 `config.yaml`의 재시도 횟수와 제한 시간을 적용합니다. `--dry-run`으로 대상을 먼저 확인할 수 있습니다.
+- 코드만 다시 배포할 때는 커밋한 뒤 Git Bash에서 `bash scripts/update_cloud_run.sh`를 실행합니다. 커밋된 코드로 이미지를 빌드해 Job의 이미지를 교체하고 `config.yaml`의 재시도 횟수와 제한 시간을 적용합니다. `--dry-run`으로 대상을 먼저 확인할 수 있습니다. GitHub에 push하거나 PR을 병합한 것만으로는 배포되지 않으므로 이 스크립트를 실행해야 합니다. 배포가 끝나면 직전 이미지로 되돌리는 명령이 출력됩니다.
 
 ## 4. 시스템 요구사항
 
@@ -712,8 +744,7 @@ macOS 및 Linux 환경에서의 실행은 별도 검증이 필요합니다.
 
 * Python
 * uv — 선택 사항
-* Google Cloud SDK
-* gcloud CLI
+* Google Cloud SDK(gcloud CLI) — 클라우드 배포와 Job 수동 실행에만 필요. 로컬 실행에는 불필요
 * gallery-dl — `requirements.txt`를 통해 설치
 * Git 또는 프로젝트 파일을 전달받을 수 있는 환경
 
@@ -726,13 +757,13 @@ gcloud --version
 gallery-dl --version
 ```
 
-#### 권장 Python 버전
+#### 필요한 Python 버전
 
 ```text
-Python 3.11 이상
+Python 3.14 이상
 ```
 
-`media_extractor.py`에서 `StrEnum`을 사용하므로 Python 3.11 이상이 필요합니다.
+`pyproject.toml`의 `requires-python`과 Cloud Run 이미지 기준입니다.
 
 ---
 
@@ -743,7 +774,7 @@ Python 3.11 이상
 ```text
 Local_Campaign_Automation
 │
-├─ pipeline_management/  # Pipeline service, run paths, checkpoints, rate limiter
+├─ pipeline_management/  # Pipeline service, run paths, checkpoints, rate limiter, weekly cloud batch
 ├─ data_collection/      # Sprinklr, comments, reaction URLs, media
 ├─ data_processing/      # Raw data processing, transformation, LLM analysis
 ├─ buzz_volume/
@@ -751,6 +782,8 @@ Local_Campaign_Automation
 ├─ missing_cases/        # Missing-case modules and response samples
 ├─ flagging/             # Sprinklr 원본 수기 검수 보조
 ├─ tests/
+├─ scripts/              # Cloud Run Job 배포 스크립트
+├─ Dockerfile.cloud      # 클라우드 배치 이미지
 ├─ logs/
 ├─ streamlit_app.py
 ├─ run_pipeline.py
@@ -896,6 +929,12 @@ openpyxl
 python-dotenv
 google-genai
 gallery-dl
+yt-dlp
+playwright
+pillow
+streamlit
+google-cloud-bigquery
+pyyaml
 ```
 
 Python 기본 라이브러리인 `pathlib`, `datetime`, `json`, `subprocess`, `sys`, `re`, `os` 등은 `requirements.txt`에 작성하지 않습니다.
@@ -917,11 +956,16 @@ gemini:
   model: gemini-4-hydrogen
 
 sprinklr:
-  start_datetime: "2026-12-07 00:00:00"
-  end_datetime: "2026-12-07 23:59:59"
+  start_datetime: null
+  end_datetime: null
+
+cloud:
+  max_retries: 2
+  task_timeout_seconds: 7200
 ```
 
 - 모델 선택 우선순위는 CLI의 `--model`, 환경변수 또는 `.env`의 `GEMINI_MODEL`, YAML의 `gemini.model` 순서입니다.
+- `cloud` 값은 주간 배치와 배포 스크립트가 함께 사용합니다. 바꾼 뒤에는 다시 배포해야 Job에 적용됩니다.
 - Sprinklr 기간은 한국시간 기준입니다. 두 값을 `null`로 두면 기존 방식으로 날짜를 입력합니다. 기간을 설정하면 Streamlit의 기본값이 되며, 직접 실행에서는 날짜 입력란을 비워 사용할 수 있습니다. 직접 입력한 날짜가 우선합니다. Streamlit은 시작 분의 00초와 종료 분의 59초를 사용합니다.
 - 일반 수집과 누락건 수집은 실행 날짜를 API 요청을 만들 때 적용합니다. 조회 날짜가 바뀌어도 원본 payload JSON의 날짜는 바뀌지 않습니다.
 
@@ -932,9 +976,20 @@ sprinklr:
 ```env
 SPRINKLR_API_KEY=
 SPRINKLR_ACCESS_TOKEN=
+GEMINI_API_KEY=
+YOUTUBE_DATA_API_KEY=
+
+# 선택
+# GEMINI_MODEL=
+# GEMINI_MAX_WORKERS=3
+
+# 클라우드 주간 배치에서만 사용
+CAMPAIGN_RESULT_BUCKET=
+SLACK_BOT_TOKEN=
+SLACK_RECIPIENT_ID=
 ```
 
-다음 항목은 실제 코드에서 사용하는 변수명을 확인한 후 수정해야 합니다.
+`.env.example`을 복사해 사용할 수 있습니다.
 
 ### 7.1 보안 주의사항
 
@@ -1209,6 +1264,26 @@ output/
 * Excel 시트명은 코드에서 사용하는 이름과 정확히 일치해야 합니다.
 * 필수 컬럼의 공백이나 오탈자로 인해 실행이 실패할 수 있습니다.
 * 이 단계에서 생성된 결과 파일은 다음 단계에서 직접 사용되므로 파일명을 임의로 변경하지 않는 것을 권장합니다.
+
+---
+
+### 9.2b `consumer_reaction_url.py`
+
+#### 목적
+
+2a단계가 만든 Processed Excel의 `로컬 캠페인 리스트_QHB8` 시트를 읽고, 게시물별 소비자 댓글·답글 링크를 찾아 URL 컬럼을 `게시물 URL` + 줄바꿈 + `댓글 URL` 형식으로 갱신합니다. 다른 컬럼은 바꾸지 않습니다.
+
+#### 플랫폼별 조회 방법
+
+| 플랫폼 | 조회 방법 |
+|---|---|
+| YouTube | YouTube Data API v3 (`YOUTUBE_DATA_API_KEY`) |
+| Instagram | `yt-dlp` |
+| X | Sprinklr API |
+| Facebook | 로그인한 Edge 프로필(`.fb_browser_profile`) |
+| TikTok | Sprinklr Listening API |
+
+실행 명령은 **3.2절**을 따릅니다. 3분마다 중간 저장하며, 다시 실행하면 이어서 처리합니다.
 
 ---
 
@@ -1542,11 +1617,11 @@ output/
 
 #### 주의사항
 
-* Google Cloud 프로젝트 또는 Region 설정이 잘못되면 모델을 찾지 못할 수 있습니다.
+* `GEMINI_API_KEY`나 모델 ID 설정이 잘못되면 API 호출이 실패합니다.
 * Prompt와 JSON Schema의 구조가 서로 맞지 않으면 응답 파싱이 실패할 수 있습니다.
 * 이미지나 영상 파일이 손상되면 해당 게시물 분석이 실패할 수 있습니다.
 * 한 게시물에 여러 미디어가 존재하는 경우 모든 파일이 하나의 Input Set에 포함되는지 확인해야 합니다.
-* 기존 성공 결과를 자동으로 건너뛰지 않으면 전체 행이 다시 호출될 수 있습니다.
+* 중간에 끊긴 실행은 성공한 행을 다시 호출하지 않습니다. 완료된 결과를 `--overwrite-results`로 다시 만들면 전체 행을 다시 호출합니다.
 * LLM 응답은 항상 완전히 동일하지 않을 수 있으므로 **14절의 소량 테스트 절차**와 **15절의 검증 체크리스트**를 따릅니다.
 
 ---
@@ -1652,7 +1727,8 @@ output\Buzz_Volume\artifacts\response_samples\\
 | 단계 | 실행 파일 | 입력 | 출력 | 다음 단계 사용 여부 |
 | --- | --- | --- | --- | --- |
 | 1 | `sprinklr_export_excel.py` | Sprinklr API 및 조회 기간 | Raw Excel | 2·3단계 입력 |
-| 2 | `raw_to_processed.py` | 같은 실행 차수의 Raw Excel | Processed Excel | 4단계 입력 |
+| 2a | `raw_to_processed.py` | 같은 실행 차수의 Raw Excel | Processed Excel | 2b·4단계 입력 |
+| 2b | `consumer_reaction_url.py` | 같은 실행 차수의 Processed Excel | URL 컬럼이 갱신된 Processed Excel | 4단계 입력 |
 | 3 | `media_extractor.py` | 같은 실행 차수의 Raw Excel 및 게시물 URL | Media Result Excel 및 로컬 이미지·영상 | 4단계 입력 |
 | 4 | `llm_analysis_pipeline.py` | Processed Excel, Media Result, 미디어, Prompt, Schema | LLM 분석 결과 | 차수별 분석 산출물 |
 | 수동 통합·정제 | 사용자 작업 | 1차·2차 등 여러 결과 | Buzz Volume 이외 항목이 완료된 통합 Excel | 5단계 입력 |
@@ -2025,7 +2101,7 @@ LLM 분석 단계에서는 Gemini API 사용 비용이 발생할 수 있습니�
 ### LLM 분석 결과
 
 ```text
-[ ] Google Cloud 인증이 정상적으로 완료되었다.
+[ ] GEMINI_API_KEY가 설정되어 있다.
 [ ] Prompt 파일이 정상적으로 로드되었다.
 [ ] JSON Schema가 정상적으로 로드되었다.
 [ ] LLM Input Set 개수가 예상 행 수와 일치한다.
