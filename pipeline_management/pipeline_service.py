@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
@@ -10,8 +11,14 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Callable, Literal
+from typing import Callable, Collection, Literal
 
+from .failure_info import (
+    ModuleExecutionError,
+    failure_reason,
+    log_error,
+    mask_secrets,
+)
 from .pipeline_run_paths import (
     BUZZ_VOLUME_MODULE,
     BUZZ_VOLUME_PAYLOAD,
@@ -74,6 +81,10 @@ MODULE_OVERWRITE_ARGUMENTS = {
     "media_extractor.py": "--overwrite",
     "llm_analysis_pipeline.py": "--overwrite-results",
 }
+
+# 실패 시 ERROR 로그로 다시 남기는 줄 수와, 오류 줄을 찾으려고 보관하는 줄 수
+FAILURE_LOG_LINES = 20
+FAILURE_SCAN_LINES = 2000
 
 # 하위 모듈에 공통 실행 경로를 전달하기 위한 환경변수명
 ENV_INPUT_DATE = "LOCAL_CAMPAIGN_INPUT_DATE"
@@ -417,6 +428,9 @@ def run_module(
     *,
     module_arguments: list[str] | None = None,
     log_callback: LogCallback | None = None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
+    environment_overrides: dict[str, str] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> None:
     """
     기존 하위 모듈의 input() 계약을 그대로 유지하면서 실행한다.
@@ -450,6 +464,8 @@ def run_module(
             run_paths=run_paths
         )
     )
+    if environment_overrides is not None:
+        module_environment.update(environment_overrides)
 
     _emit_log(
         log_callback=log_callback,
@@ -529,10 +545,13 @@ def run_module(
     )
     process.stdin.close()
 
+    output_lines: deque[str] = deque(maxlen=FAILURE_SCAN_LINES)
+
     if process.stdout is not None:
         for line in process.stdout:
+            output_lines.append(line.rstrip("\r\n"))
             _emit_log(
-                line.rstrip("\r\n"),
+                output_lines[-1],
                 log_callback=log_callback,
             )
 
@@ -561,13 +580,27 @@ def run_module(
     )
 
     if return_code != 0:
-        raise RuntimeError(
+        output = list(output_lines)
+        log_error(
+            f"{module_name} 실행 실패 (return code: {return_code})\n"
+            + mask_secrets("\n".join(output[-FAILURE_LOG_LINES:]))
+        )
+        error = ModuleExecutionError(
             f"{module_name} 실행 실패 "
             f"(return code: {return_code})\n"
             f"실행 차수: {run_paths.run_label}\n"
             f"Output 폴더: {run_paths.output_dir}\n"
-            f"Media 폴더: {run_paths.media_dir}"
+            f"Media 폴더: {run_paths.media_dir}",
+            module_name=module_name,
+            return_code=return_code,
+            reason=failure_reason(output, return_code),
         )
+        if failure_callback is not None:
+            failure_callback(error)
+        raise error
+
+    if artifact_callback is not None:
+        artifact_callback(module_name, run_paths)
 
     _emit_log(
         f"✅ 실행 완료: {module_name}",
@@ -607,13 +640,21 @@ def run_local_campaign_pipeline(
     *,
     log_callback: LogCallback | None = None,
     progress_callback: ProgressCallback | None = None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
     check_google_adc: bool = True,
+    run_paths: PipelineRunPaths | None = None,
+    skip_modules: Collection[str] = (),
+    module_environment: Callable[[str], dict[str, str]] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> PipelineRunResult:
     """
     Local Campaign 1~4단계를 실행하는 공통 Backend 서비스.
 
     CLI(run_pipeline.py)와 향후 Web UI(streamlit_app.py)가
     이 함수를 동일하게 호출한다.
+
+    run_paths를 넘기면 새 차수를 만들지 않고 그 폴더를 쓰고,
+    skip_modules에 든 단계는 이미 끝난 것으로 보고 건너뛴다.
     """
 
     (
@@ -673,11 +714,12 @@ def run_local_campaign_pipeline(
         log_callback=log_callback,
     )
 
-    run_paths = prepare_pipeline_run_paths(
-        input_date=input_date,
-        output_root=OUTPUT_ROOT,
-        media_root=MEDIA_ROOT,
-    )
+    if run_paths is None:
+        run_paths = prepare_pipeline_run_paths(
+            input_date=input_date,
+            output_root=OUTPUT_ROOT,
+            media_root=MEDIA_ROOT,
+        )
 
     _emit_log(
         log_callback=log_callback,
@@ -740,7 +782,13 @@ def run_local_campaign_pipeline(
             continue
 
         if module_name == CONSUMER_REACTION_MODULE:
-            for concurrent_module in CONCURRENT_STEP_MODULES:
+            remaining_concurrent = [
+                concurrent_module
+                for concurrent_module in CONCURRENT_STEP_MODULES
+                if concurrent_module not in skip_modules
+            ]
+
+            for concurrent_module in remaining_concurrent:
                 _emit_progress(
                     current_step=step_number_by_module[
                         concurrent_module
@@ -756,9 +804,13 @@ def run_local_campaign_pipeline(
                 run_number=run_paths.run_number,
                 run_paths=run_paths,
                 log_callback=log_callback,
+                artifact_callback=artifact_callback,
+                skip_modules=skip_modules,
+                module_environment=module_environment,
+                failure_callback=failure_callback,
             )
 
-            for concurrent_module in CONCURRENT_STEP_MODULES:
+            for concurrent_module in remaining_concurrent:
                 _emit_progress(
                     current_step=step_number_by_module[
                         concurrent_module
@@ -769,6 +821,9 @@ def run_local_campaign_pipeline(
                     progress_callback=progress_callback,
                 )
 
+            continue
+
+        if module_name in skip_modules:
             continue
 
         _emit_progress(
@@ -784,6 +839,11 @@ def run_local_campaign_pipeline(
             module_inputs=module_inputs,
             run_paths=run_paths,
             log_callback=log_callback,
+            artifact_callback=artifact_callback,
+            environment_overrides=(
+                module_environment(module_name) if module_environment else None
+            ),
+            failure_callback=failure_callback,
         )
 
         _emit_progress(
@@ -1322,6 +1382,10 @@ def run_2b_and_3_concurrently(
     overwrite_existing: bool = False,
     log_callback: LogCallback | None = None,
     run_paths=None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
+    skip_modules: Collection[str] = (),
+    module_environment: Callable[[str], dict[str, str]] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> None:
     """
     (5) 2b(소비자 반응 URL 추출)와 3단계(media_extractor)를 동시에 실행한다.
@@ -1379,6 +1443,11 @@ def run_2b_and_3_concurrently(
                     module_name
                 ),
                 log_callback=log_queue.put,
+                artifact_callback=artifact_callback,
+                environment_overrides=(
+                    module_environment(module_name) if module_environment else None
+                ),
+                failure_callback=failure_callback,
             )
         except BaseException as exc:
             with errors_lock:
@@ -1389,12 +1458,10 @@ def run_2b_and_3_concurrently(
     threads = [
         threading.Thread(
             target=_run,
-            args=(consumer_reaction_module,),
-        ),
-        threading.Thread(
-            target=_run,
-            args=(media_extractor_module,),
-        ),
+            args=(module_name,),
+        )
+        for module_name in (consumer_reaction_module, media_extractor_module)
+        if module_name not in skip_modules
     ]
 
     for thread in threads:

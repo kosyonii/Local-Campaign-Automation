@@ -3,30 +3,58 @@
 - 3분(기본)마다 진행 상태를 JSON으로 저장한다.
 - 임시 파일에 쓴 뒤 os.replace로 교체하므로, 저장 도중 프로세스가 죽어도
   기존 체크포인트는 손상되지 않는다.
-- 입력 파일의 fingerprint(수정 시각 + 크기)를 함께 저장해, 입력이 바뀐 뒤에는
+- 입력 파일의 fingerprint(내용 해시)를 함께 저장해, 입력이 바뀐 뒤에는
   옛 체크포인트를 무시하고 처음부터 시작한다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 CHECKPOINT_INTERVAL_SECONDS = 180.0
+CHECKPOINT_STORAGE_PREFIX_ENV = "CAMPAIGN_CHECKPOINT_STORAGE_PREFIX"
+
+
+def publish_checkpoint(*paths: Path) -> None:
+    prefix = os.environ.get(CHECKPOINT_STORAGE_PREFIX_ENV)
+    if not prefix:
+        return
+
+    from google.api_core.exceptions import GoogleAPIError
+    from google.auth.exceptions import GoogleAuthError
+    from requests.exceptions import RequestException
+
+    from .stage_store import upload_checkpoint
+
+    try:
+        upload_checkpoint(prefix, paths)
+    except (GoogleAPIError, GoogleAuthError, OSError, RequestException) as exc:
+        print(
+            f"[CHECKPOINT] 버킷 저장 실패 ({prefix}/{paths[0].name}). "
+            f"마지막으로 저장된 버킷 체크포인트를 유지하고 실행을 계속합니다: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def source_fingerprint(*paths: Path) -> str:
-    """입력 파일들의 수정 시각과 크기로 fingerprint 문자열을 만든다."""
+    """입력 파일들의 내용으로 fingerprint 문자열을 만든다.
+
+    버킷에서 다시 내려받아 수정 시각이 달라져도 같은 입력으로 판단한다.
+    """
 
     parts: list[str] = []
 
     for path in paths:
-        stat = Path(path).stat()
-        parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
+        with Path(path).open("rb") as source:
+            parts.append(hashlib.file_digest(source, "sha256").hexdigest())
 
     return "|".join(parts)
 
@@ -95,10 +123,13 @@ class PeriodicCheckpoint:
         path: Path,
         fingerprint: str,
         interval_seconds: float = CHECKPOINT_INTERVAL_SECONDS,
+        *,
+        companion_paths: tuple[Path, ...] = (),
     ) -> None:
         self.path = Path(path)
         self.fingerprint = fingerprint
         self.interval_seconds = interval_seconds
+        self.companion_paths = companion_paths
         self._lock = threading.Lock()
         self._last_saved = time.monotonic()
 
@@ -120,6 +151,7 @@ class PeriodicCheckpoint:
             state = dict(build_state())
             state["source_fingerprint"] = self.fingerprint
             atomic_write_json(self.path, state)
+            publish_checkpoint(self.path, *self.companion_paths)
             self._last_saved = now
 
         print(f"[CHECKPOINT] 저장 완료: {self.path.name}")

@@ -2,29 +2,53 @@ import argparse
 import json
 import os
 import re
-import shutil
+import sys
+import traceback
 from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from google.api_core.exceptions import NotFound
 from google.cloud import storage
-from openpyxl import Workbook
-from openpyxl.styles import Font
 from slack_sdk import WebClient
 from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
+from .checkpoint_utils import CHECKPOINT_STORAGE_PREFIX_ENV
+from .failure_info import ModuleExecutionError, mask_secrets
 from .gemini_client import gemini_api_key
-from .pipeline_run_paths import PROJECT_ROOT
+from .pipeline_run_paths import MEDIA_ROOT, OUTPUT_ROOT, PROJECT_ROOT, PipelineRunPaths
 from .pipeline_service import (
-    PIPELINE_MODULES,
     PipelineProgress,
     build_expected_run_artifacts,
     normalize_pipeline_datetimes,
     run_local_campaign_pipeline,
+)
+from .run_report import write_run_status
+from .run_state import (
+    RunState,
+    RunTakenOver,
+    create_run,
+    find_run,
+    load_run,
+    run_numbers,
+    stage_done,
+    stage_failed,
+    stage_result,
+    stage_started,
+    start_attempt,
+    taken_over,
+)
+from .settings import load_config_section
+from .stage_store import (
+    REPORT_DIR,
+    STAGE_DIRS,
+    restore_checkpoint,
+    restore_outputs,
+    upload_outputs,
 )
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -36,33 +60,6 @@ def previous_week(now: datetime) -> tuple[datetime, datetime]:
         datetime.combine(monday - timedelta(days=7), time.min),
         datetime.combine(monday - timedelta(days=1), time(23, 59, 59)),
     )
-
-
-def reserve_run(bucket: storage.Bucket, prefix: str) -> int:
-    state_prefix = f"{prefix}/runs/"
-    existing = (
-        int(blob.name.removeprefix(state_prefix).split("/", 1)[0])
-        for blob in bucket.list_blobs(prefix=state_prefix)
-    )
-    run = max(existing, default=0) + 1
-    while True:
-        reservation = bucket.blob(f"{state_prefix}{run:02d}/reservation.json")
-        try:
-            reservation.upload_from_string("{}", if_generation_match=0)
-        except PreconditionFailed:
-            run += 1
-        else:
-            return run
-
-
-def record_timing(line: str, timings: dict[str, list[datetime]], now: datetime) -> None:
-    # pipeline_service.run_module()이 남기는 모듈 시작/종료 로그를 시각으로 기록한다.
-    if line.startswith("실행 시작: "):
-        timings[line.removeprefix("실행 시작: ")] = [now]
-    elif line.startswith("⏱️ 소요시간: "):
-        module = line.removeprefix("⏱️ 소요시간: ").split(" = ", 1)[0]
-        if module in timings:
-            timings[module].append(now)
 
 
 def record_result(line: str, results: dict[str, str]) -> None:
@@ -90,38 +87,6 @@ def record_result(line: str, results: dict[str, str]) -> None:
         if counts:
             text += f", {sum(counts.values())}건 건너뜀"
         results["llm_analysis_pipeline.py"] = text
-
-
-def write_status(
-    path: Path,
-    period: str,
-    stages: dict[str, str],
-    results: dict[str, str],
-    timings: dict[str, list[datetime]],
-    notes: list[str],
-) -> None:
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "실행 상태"
-    sheet.append(("조회 기간", period))
-    sheet.append(())
-    sheet.append(("단계", "상태", "결과", "시작시간", "종료시간", "소요시간"))
-    for cell in sheet[3]:
-        cell.font = Font(bold=True)
-    for module, status in stages.items():
-        times = timings.get(module, [])
-        started, finished = [f"{at:%Y-%m-%d %H:%M:%S}" for at in times] + [None] * (2 - len(times))
-        elapsed = str(timedelta(seconds=round((times[1] - times[0]).total_seconds()))) if len(times) == 2 else None
-        sheet.append((module, status, results.get(module), started, finished, elapsed))
-    if notes:
-        sheet.append(())
-        sheet.append(("확인 및 조치",))
-        sheet.cell(sheet.max_row, 1).font = Font(bold=True)
-        for note in notes:
-            sheet.append((note,))
-    for column, width in zip("ABCDEF", (30, 12, 55, 22, 22, 12)):
-        sheet.column_dimensions[column].width = width
-    workbook.save(path)
 
 
 def create_slack_client(token: str) -> WebClient:
@@ -177,15 +142,37 @@ def send_to_recipient(
 ) -> None:
     state_blob = bucket.blob(f"{state_path}/delivery-{recipient}.json")
     try:
-        state = json.loads(state_blob.download_as_text())
+        state_blob.reload()
     except NotFound:
+        generation = 0
+        state = {"sent": []}
+    else:
+        generation = state_blob.generation
+        state = json.loads(state_blob.download_as_text(if_generation_match=generation))
+
+    if "pending" in state:
+        raise RuntimeError(f"Slack 발송 확인 필요 ({state_blob.name}, {state['pending']})")
+
+    def save_state() -> None:
+        nonlocal generation
+        state_blob.upload_from_string(
+            json.dumps(state), content_type="application/json", if_generation_match=generation
+        )
+        generation = state_blob.generation
+
+    if "message_ts" not in state:
         dm = client.conversations_open(users=recipient)["channel"]["id"]
+        state.update(channel=dm, pending="message")
+        save_state()
         message = client.chat_postMessage(channel=dm, text=summary)
-        state = {"channel": dm, "message_ts": message["ts"], "sent": []}
-        state_blob.upload_from_string(json.dumps(state), content_type="application/json")
+        state["message_ts"] = message["ts"]
+        del state["pending"]
+        save_state()
     for name, path in files.items():
         if name in state["sent"]:
             continue
+        state["pending"] = name
+        save_state()
         client.files_upload_v2(
             channel=state["channel"],
             thread_ts=state["message_ts"],
@@ -194,7 +181,8 @@ def send_to_recipient(
             request_file_info=False,
         )
         state["sent"].append(name)
-        state_blob.upload_from_string(json.dumps(state), content_type="application/json")
+        del state["pending"]
+        save_state()
 
 
 def notify(recipients: list[str], token: str, text: str) -> None:
@@ -208,28 +196,260 @@ def notify(recipients: list[str], token: str, text: str) -> None:
     )
 
 
-def latest_published_run(bucket: storage.Bucket, prefix: str) -> int | None:
-    state_prefix = f"{prefix}/runs/"
-    return max(
-        (
-            int(blob.name.removeprefix(state_prefix).split("/", 1)[0])
-            for blob in bucket.list_blobs(prefix=state_prefix)
-            if blob.name.endswith("/manifest.json")
-        ),
-        default=None,
-    )
+def cloud_settings() -> tuple[int, int]:
+    section = load_config_section("cloud")
+    return int(section["max_retries"]), int(section["task_timeout_seconds"])
+
+
+def latest_successful_run(bucket: storage.Bucket, prefix: str) -> RunState | None:
+    for number in reversed(run_numbers(bucket, prefix)):
+        state = load_run(bucket, prefix, number)
+        if state is not None and state.data["state"] == "succeeded":
+            return state
+    return None
+
+
+def send_run(
+    bucket: storage.Bucket,
+    state: RunState,
+    state_path: str,
+    names: list[str],
+    summary: str,
+    recipients: list[str],
+    token: str,
+) -> None:
+    with TemporaryDirectory() as scratch:
+        files = {Path(name).name: Path(scratch) / Path(name).name for name in names}
+        for name in names:
+            bucket.blob(f"{state.path}/{name}").download_to_filename(files[Path(name).name])
+        send_report(bucket, state_path, files, summary, recipients, token)
 
 
 def deliver_run(
-    bucket: storage.Bucket, prefix: str, run: int, recipients: list[str], token: str
+    bucket: storage.Bucket, state: RunState, recipients: list[str], token: str
 ) -> None:
-    state_path = f"{prefix}/runs/{run:02d}"
-    manifest = json.loads(bucket.blob(f"{state_path}/manifest.json").download_as_text())
+    send_run(
+        bucket, state, state.path, state.data["files"], state.data["summary"], recipients, token
+    )
+
+
+def status_file_name(end: datetime, number: int) -> str:
+    return f"{end:%y%m%d}_run_status_{number:02d}.xlsx"
+
+
+def status_sheet_path(
+    bucket: storage.Bucket, state: RunState, period: str, end: datetime
+) -> str:
+    """차수의 run_status 객체 이름. 확정 때 만든 것이 없으면 status.json으로 만든다."""
+    name = f"{REPORT_DIR}/{status_file_name(end, state.number)}"
+    if name in state.data["files"]:
+        return name
+    _, timeout_seconds = cloud_settings()
     with TemporaryDirectory() as scratch:
-        files = {name: Path(scratch) / name for name in manifest["files"]}
-        for name, path in files.items():
-            bucket.blob(f"{prefix}/{name}").download_to_filename(path)
-        send_report(bucket, state_path, files, manifest["summary"], recipients, token)
+        path = Path(scratch) / Path(name).name
+        # 실행 중일 수 있으므로 status.json은 고치지 않는다.
+        write_run_status(path, period, state.data, [], datetime.now(SEOUL), timeout_seconds)
+        bucket.blob(f"{state.path}/{name}").upload_from_filename(path)
+    return name
+
+
+def deliver_latest(
+    bucket: storage.Bucket,
+    prefix: str,
+    period: str,
+    end: datetime,
+    execution: str,
+    recipients: list[str],
+    token: str,
+) -> None:
+    state = latest_successful_run(bucket, prefix)
+    if state is not None:
+        deliver_run(bucket, state, recipients, token)
+        return
+    text = f"Weekly Local Campaign Collector 수집 결과 없음. 확인 필요.\n조회 기간: {period}"
+    numbers = run_numbers(bucket, prefix)
+    states = (load_run(bucket, prefix, number) for number in reversed(numbers))
+    latest = next((found for found in states if found is not None), None)
+    # 같은 실행의 재시도는 알림을 반복하지 않고, 새로 실행하면 다시 알린다.
+    if latest is None:
+        send_report(bucket, f"{prefix}/no-result/{execution}", {}, text, recipients, token)
+        return
+    name = status_sheet_path(bucket, latest, period, end)
+    send_run(bucket, latest, f"{latest.path}/no-result/{execution}", [name], text, recipients, token)
+
+
+def archive_delivery_records(bucket: storage.Bucket, state: RunState) -> None:
+    # 실패 알림이 나간 차수를 다시 돌리면 결과는 새 메시지로 보낸다.
+    for blob in list(bucket.list_blobs(prefix=f"{state.path}/delivery-")):
+        if ".previous-" in blob.name:
+            continue
+        archived = f"{blob.name.removesuffix('.json')}.previous-{state.data['attempt']}.json"
+        bucket.blob(archived).upload_from_string(
+            blob.download_as_text(), content_type="application/json"
+        )
+        blob.delete()
+
+
+def run_stages(
+    bucket: storage.Bucket,
+    state: RunState,
+    start: datetime,
+    end: datetime,
+    run_paths: PipelineRunPaths,
+    notes: list[str],
+) -> None:
+    """끝난 단계는 내려받아 건너뛰고 남은 단계를 실행한다."""
+    stages = state.data["stages"]
+    done = [module for module, stage in stages.items() if stage["state"] == "done"]
+    # 끝난 단계의 값을 먼저 채워, 댓글 단계의 출력이 정리 단계 결과를 덮지 않게 한다.
+    results = {module: stages[module]["result"] for module in done}
+
+    def now() -> datetime:
+        return datetime.now(SEOUL)
+
+    def log(line: str) -> None:
+        print(line, flush=True)
+        before = dict(results)
+        record_result(line, results)
+        for module, result in results.items():
+            if before.get(module) != result:
+                stage_result(state, module, result)
+
+    def progress(event: PipelineProgress) -> None:
+        if event.status == "started":
+            stage_started(state, event.module_name, now())
+
+    def publish_stage(module: str, paths: PipelineRunPaths) -> None:
+        if (
+            module == "llm_analysis_pipeline.py"
+            and not build_expected_run_artifacts(paths)["llm_completed_excel"].is_file()
+        ):
+            notes.append("최종 Excel이 생성되지 않았습니다.")
+        files = upload_outputs(bucket, state.path, module, paths)
+        stage_done(state, module, now(), results.get(module), files)
+
+    def fail_stage(error: ModuleExecutionError) -> None:
+        stage_failed(state, error.module_name, now(), "RuntimeError", error.reason)
+
+    def stage_environment(module: str) -> dict[str, str]:
+        return {CHECKPOINT_STORAGE_PREFIX_ENV: f"{state.path}/{STAGE_DIRS[module]}"}
+
+    if "llm_analysis_pipeline.py" not in done and not gemini_api_key():
+        notes.append("GEMINI_API_KEY 설정을 확인하세요.")
+        raise RuntimeError("Gemini API key missing")
+    restore_outputs(bucket, state.path, stages, run_paths)
+    for module in STAGE_DIRS:
+        if module not in done:
+            restore_checkpoint(bucket, state.path, module, run_paths)
+    run_local_campaign_pipeline(
+        start,
+        end,
+        log_callback=log,
+        progress_callback=progress,
+        artifact_callback=publish_stage,
+        run_paths=run_paths,
+        skip_modules=done,
+        module_environment=stage_environment,
+        failure_callback=fail_stage,
+    )
+
+
+def record_failure(state: RunState, exc: Exception, notes: list[str]) -> None:
+    # 모듈 종료 코드로 죽은 단계는 failure_callback이 이미 기록했다.
+    error_type = "RuntimeError" if isinstance(exc, ModuleExecutionError) else type(exc).__name__
+    reason = mask_secrets(f"{type(exc).__name__}: {exc}")[:200]
+    running = [m for m, stage in state.data["stages"].items() if stage["state"] == "running"]
+    print(
+        f"실패 상세 ({state.path}, 실행 중 단계: {', '.join(running) or '없음'})",
+        file=sys.stderr,
+        flush=True,
+    )
+    traceback.print_exception(exc, file=sys.stderr)
+    sys.stderr.flush()
+    for module in running:
+        stage_failed(state, module, datetime.now(SEOUL), error_type, reason)
+    attempt = state.data["attempt"]
+    if not running and not any(f["attempt"] == attempt for f in state.data["failures"]):
+        stage_failed(state, None, datetime.now(SEOUL), error_type, reason)
+    notes.append(f"실패 유형 {error_type}. Cloud Run 실행 로그에서 오류와 실패 단계를 확인하세요.")
+    print(notes[-1], flush=True)
+
+
+def publish_result(
+    bucket: storage.Bucket,
+    state: RunState,
+    period: str,
+    end: datetime,
+    failed: bool,
+    notes: list[str],
+) -> None:
+    """run_status를 올리고 차수를 성공이나 실패로 확정한다."""
+    _, timeout_seconds = cloud_settings()
+    name = f"{REPORT_DIR}/{status_file_name(end, state.number)}"
+    files = [name]
+    if not failed:
+        report = next(
+            file
+            for file in state.data["stages"]["llm_analysis_pipeline.py"]["files"]
+            if file.startswith(f"{REPORT_DIR}/")
+        )
+        files = [report, name]
+    state.data["state"] = "failed" if failed else "succeeded"
+    with TemporaryDirectory() as scratch:
+        path = Path(scratch) / Path(name).name
+        write_run_status(path, period, state.data, notes, datetime.now(SEOUL), timeout_seconds)
+        bucket.blob(f"{state.path}/{name}").upload_from_filename(path)
+    text = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
+    summary = f"Weekly Local Campaign Collector {state.number:02d}차 {text}\n조회 기간: {period}"
+    if notes:
+        summary += "\n" + "\n".join(notes)
+    state.data.update(summary=summary, files=files)
+    state.save()
+
+
+def run_attempt(
+    bucket: storage.Bucket,
+    state: RunState,
+    start: datetime,
+    end: datetime,
+    period: str,
+    execution: str,
+    is_last: bool,
+    notify_failure: Callable[[str], None],
+) -> bool:
+    """한 번의 시도를 실행한다. 차수가 확정되지 않았으면 False."""
+    start_attempt(state, execution, datetime.now(SEOUL))
+    input_date = end.strftime("%y%m%d")
+    run_paths = PipelineRunPaths(
+        input_date=input_date,
+        run_number=state.number,
+        output_dir=OUTPUT_ROOT / "cloud-runs" / f"{input_date}_{state.number}차",
+        media_dir=MEDIA_ROOT / "cloud-runs" / f"{input_date}_{state.number}차",
+    )
+    notes: list[str] = []
+    failed = False
+    try:
+        run_stages(bucket, state, start, end, run_paths, notes)
+    except RunTakenOver:
+        raise
+    except Exception as exc:
+        failed = True
+        record_failure(state, exc, notes)
+    if failed and not is_last:
+        return False
+    try:
+        publish_result(bucket, state, period, end, failed, notes)
+    except RunTakenOver:
+        raise
+    except Exception as exc:
+        print(f"실행 결과 파일 저장 실패 ({state.path}): {exc}", file=sys.stderr, flush=True)
+        if is_last:
+            notify_failure(
+                f"Weekly Local Campaign Collector {state.number:02d}차 저장 실패\n"
+                f"조회 기간: {period}\n{type(exc).__name__}"
+            )
+        raise
+    return True
 
 
 def main() -> int:
@@ -239,98 +459,79 @@ def main() -> int:
     parser.add_argument("--end")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resend-run", type=int, help="Retry Slack delivery for a published run")
-    mode.add_argument("--collect-only", action="store_true", help="Run and save without sending")
-    mode.add_argument("--deliver", action="store_true", help="Send the latest saved run")
+    mode.add_argument("--deliver", action="store_true", help="Send the latest successful run")
+    mode.add_argument("--resume-run", type=int, help="Finish an unsuccessful run and send it")
+    parser.add_argument("--collect-only", action="store_true", help="Run and save without sending")
     args = parser.parse_args()
+    if args.collect_only and (args.resend_run is not None or args.deliver):
+        parser.error("--collect-only cannot be used with --resend-run or --deliver.")
     if bool(args.start) != bool(args.end):
         parser.error("Provide both --start and --end, or omit both.")
     if args.resend_run is not None and args.resend_run < 1:
         parser.error("--resend-run must be a positive integer.")
+    if args.resume_run is not None and args.resume_run < 1:
+        parser.error("--resume-run must be a positive integer.")
 
     requested = (args.start, args.end) if args.start else previous_week(datetime.now(SEOUL))
     start, end, start_text, end_text = normalize_pipeline_datetimes(*requested)
     period = f"{start_text} ~ {end_text} KST"
-    prefix = f"weekly/{start:%Y-%m-%d}"
+    prefix = f"weekly/{start:%Y-%m-%dT%H%M%S}--{end:%Y-%m-%dT%H%M%S}"
     bucket = storage.Client().bucket(os.environ["CAMPAIGN_RESULT_BUCKET"])
     recipients = parse_recipients(os.environ["SLACK_RECIPIENT_ID"])
     token = os.environ["SLACK_BOT_TOKEN"]
+    cloud_execution = os.environ.get("CLOUD_RUN_EXECUTION")
+    execution = cloud_execution or f"manual-{uuid4()}"
+    attempt = int(os.environ.get("CLOUD_RUN_TASK_ATTEMPT", "0"))
+
     if args.resend_run is not None:
-        deliver_run(bucket, prefix, args.resend_run, recipients, token)
+        state = load_run(bucket, prefix, args.resend_run)
+        if state is None or not state.data["files"]:
+            print(f"발송할 결과가 없는 차수입니다: {args.resend_run:02d}", file=sys.stderr)
+            return 1
+        deliver_run(bucket, state, recipients, token)
         return 0
     if args.deliver:
-        latest = latest_published_run(bucket, prefix)
-        if latest is None:
-            notify(recipients, token, f"Weekly Local Campaign Collector 수집 결과 없음. 확인 필요.\n조회 기간: {period}")
-            return 1
-        deliver_run(bucket, prefix, latest, recipients, token)
+        deliver_latest(bucket, prefix, period, end, execution, recipients, token)
         return 0
 
-    run = reserve_run(bucket, prefix)
-    state_path = f"{prefix}/runs/{run:02d}"
-    stages = dict.fromkeys(PIPELINE_MODULES, "미실행")
-    results: dict[str, str] = {}
-    notes: list[str] = []
-    timings: dict[str, list[datetime]] = {}
-
-    def progress(event: PipelineProgress) -> None:
-        stages[event.module_name] = "성공" if event.status == "completed" else "실행 중"
-
-    def log(line: str) -> None:
-        print(line, flush=True)
-        record_timing(line, timings, datetime.now(SEOUL))
-        record_result(line, results)
-
-    report: Path | None = None
-    failed = False
+    max_retries, _ = cloud_settings()
+    # Cloud Run 밖에서는 자동 재시도가 없으므로 한 번의 시도가 마지막이다.
+    is_last = not cloud_execution or attempt >= max_retries
     try:
-        if not gemini_api_key():
-            notes.append("GEMINI_API_KEY 설정을 확인하세요.")
-            raise RuntimeError("Gemini API key missing")
-        result = run_local_campaign_pipeline(start, end, log_callback=log, progress_callback=progress)
-        candidate = build_expected_run_artifacts(result.run_paths)["llm_completed_excel"]
-        if not candidate.is_file():
-            notes.append("최종 Excel이 생성되지 않았습니다.")
-            raise FileNotFoundError(candidate.name)
-        report = candidate
-    except Exception as exc:
-        failed = True
-        incomplete = [module for module, status in stages.items() if status == "실행 중"]
-        for module in incomplete:
-            stages[module] = "실패" if len(incomplete) == 1 else "완료 기록 없음"
-        notes.append(f"실패 유형 {type(exc).__name__}. Cloud Run 실행 로그에서 오류와 실패 단계를 확인하세요.")
-        print(notes[-1], flush=True)
+        if args.resume_run is not None:
+            state = load_run(bucket, prefix, args.resume_run)
+            if state is None:
+                print(f"없는 차수입니다: {args.resume_run:02d}", file=sys.stderr)
+                return 1
+        else:
+            state = find_run(bucket, prefix, execution) if attempt > 0 else None
+            if state is None:
+                state = create_run(bucket, prefix, execution)
 
-    with TemporaryDirectory() as scratch:
-        status_name = f"{end:%y%m%d}_run_status_{run:02d}.xlsx"
-        status_path = Path(scratch) / status_name
-        write_status(status_path, period, stages, results, timings, notes)
-        files = {status_name: status_path}
-        if report is not None:
-            report_name = f"{report.stem}_{run:02d}.xlsx"
-            published_report = Path(scratch) / report_name
-            shutil.copyfile(report, published_report)
-            files = {report_name: published_report, **files}
+        if taken_over(state, execution):
+            # 정상 종료해야 Cloud Run이 다시 시작하지 않는다.
+            print(f"다른 실행이 넘겨받은 차수라 종료합니다: {state.path}", flush=True)
+            return 0
 
-        try:
-            for name, path in files.items():
-                bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
-        except Exception as exc:
-            if not args.collect_only:
-                notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n조회 기간: {period}\n{type(exc).__name__}")
-            raise
-        state = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
-        summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n조회 기간: {period}"
-        if failed:
-            summary += f"\n{notes[-1]}"
-        bucket.blob(f"{state_path}/manifest.json").upload_from_string(
-            json.dumps({"files": list(files), "summary": summary}),
-            content_type="application/json",
-            if_generation_match=0,
-        )
+        if args.resume_run is not None:
+            if state.data["execution"] != execution:
+                if state.data["state"] == "succeeded":
+                    print(f"이미 성공한 차수입니다: {args.resume_run:02d}", file=sys.stderr)
+                    return 1
+                archive_delivery_records(bucket, state)
+                state.data.update(state="running", summary="", files=[])
+
+        if state.data["state"] == "running" and not run_attempt(
+            bucket, state, start, end, period, execution, is_last,
+            lambda text: None if args.collect_only else notify(recipients, token, text),
+        ):
+            return 1
         if not args.collect_only:
-            send_report(bucket, state_path, files, summary, recipients, token)
-
-    return int(failed)
+            deliver_run(bucket, state, recipients, token)
+    except RunTakenOver as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        return 1
+    return int(state.data["state"] == "failed")
 
 
 if __name__ == "__main__":

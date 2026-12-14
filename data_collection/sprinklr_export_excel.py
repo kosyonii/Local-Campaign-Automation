@@ -2764,6 +2764,10 @@ def main() -> None:
     checkpoint = PeriodicCheckpoint(
         path=checkpoint_json_path(output_excel_path, "sprinklr"),
         fingerprint=f"{start_time_ms}|{end_time_ms}",
+        companion_paths=(
+            checkpoint_workbook_path,
+            output_excel_path.parent / ".sprinklr_response_samples.partial",
+        ),
     )
     saved_checkpoint = load_checkpoint_json(
         checkpoint.path,

@@ -3828,6 +3828,7 @@ def main() -> None:
     checkpoint = PeriodicCheckpoint(
         path=checkpoint_json_path(output_excel_path, "media"),
         fingerprint=source_fingerprint(input_excel_path),
+        companion_paths=(media_dir.with_name(f".{media_dir.name}.partial"),),
     )
     saved_checkpoint = load_checkpoint_json(
         checkpoint.path,

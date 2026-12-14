@@ -32,6 +32,10 @@ from data_collection.comment_extractor import (
     INSTAGRAM_PREFETCH_MAX_WORKERS,
     YOUTUBE_PREFETCH_MAX_WORKERS,
 )
+from pipeline_management.checkpoint_utils import (
+    publish_checkpoint,
+    source_fingerprint,
+)
 from pipeline_management.pipeline_run_paths import RUN_FOLDER_SUFFIX
 from pipeline_management.timing_csv import append_timing_rows
 from data_processing.raw_to_processed import (
@@ -123,20 +127,6 @@ def cleanup_temporary_path(
 ) -> None:
     if temporary_path.exists():
         temporary_path.unlink()
-
-
-def source_fingerprint(
-    path: Path,
-) -> str:
-    """
-    체크포인트가 어떤 formatted Excel을 기준으로 만들어졌는지 식별한다.
-    2a가 formatted Excel을 새로 만들면 (수정 시각/크기가 바뀌면)
-    이전 체크포인트는 옛 데이터 기준이므로 재사용하면 안 된다.
-    """
-
-    stat = path.stat()
-
-    return f"{stat.st_mtime_ns}:{stat.st_size}"
 
 
 def extract_post_url(
@@ -265,6 +255,7 @@ def make_checkpoint_saver(
             encoding="utf-8",
         )
         os.replace(temp_json_path, checkpoint_json_path)
+        publish_checkpoint(checkpoint_json_path, checkpoint_xlsx_path)
 
         state["last_saved_at"] = now
 
@@ -532,7 +523,6 @@ def main() -> None:
         checkpoint_json_path,
         excel_fingerprint,
     )
-
     try:
         if checkpoint_workbook is not None:
             print(

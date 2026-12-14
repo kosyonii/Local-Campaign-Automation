@@ -493,10 +493,9 @@ def test_checkpoint_ignored_when_input_changes(tmp_path):
         rows, context, judge=lambda q: fake_judge(q) if "Samsung" in q.text else boom(q)
     )
 
-    build_input(source)  # 같은 내용이어도 mtime/size 변경 -> fingerprint 변경
-    import os, time
-
-    os.utime(source, (time.time() + 5, time.time() + 5))
+    changed = load_workbook(source)
+    changed[RAW_SHEET_ORIGINAL].append(["Another post", "p2", 10])
+    changed.save(source)  # 내용 변경 -> fingerprint 변경
 
     calls: list[str] = []
 

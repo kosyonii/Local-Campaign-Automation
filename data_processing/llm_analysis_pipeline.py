@@ -177,7 +177,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL") or default_gemini_model()
 TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.1"))
 MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "32768"))
 MAX_RETRIES = int(os.getenv("GEMINI_MAX_RETRIES", "3"))
-GEMINI_MAX_WORKERS = int(os.getenv("GEMINI_MAX_WORKERS", "10"))
+GEMINI_MAX_WORKERS = int(os.getenv("GEMINI_MAX_WORKERS", "3"))
 
 # 로컬 파일을 inline bytes로 보낼 때의 프로그램 자체 안전 제한이다.
 MAX_TOTAL_INLINE_MB = int(os.getenv("MAX_TOTAL_INLINE_MB", "450"))
@@ -3120,8 +3120,12 @@ def run_llm_pipeline(
                         .decode(console_encoding)
                     )
                     print(
-                        "  처리 실패: "
-                        f"{safe_error_message}"
+                        (
+                            f"  처리 실패 ({call_result.api_status}): "
+                            if os.getenv("CAMPAIGN_NONINTERACTIVE") == "1"
+                            else "  처리 실패: "
+                        )
+                        + safe_error_message
                     )
 
                 write_call_result_to_dataframe(
@@ -5073,6 +5077,7 @@ def main() -> None:
             "생성하지 않습니다."
         )
 
+    failure_step = "분석 처리"
     try:
         result_dataframe = run_llm_pipeline(
             result_excel_path=input_excel_path,
@@ -5082,6 +5087,7 @@ def main() -> None:
             dry_run=args.dry_run,
         )
 
+        failure_step = "결과 엑셀 생성"
         result_dataframe = map_and_write_formatted_excel(
             target_excel_path=target_excel_path,
             output_excel_path=(
@@ -5106,6 +5112,7 @@ def main() -> None:
             result_dataframe=result_dataframe,
         )
 
+        failure_step = "결과 파일 확정"
         commit_result_artifacts(
             temporary_llm_log_path=temporary_llm_log_path,
             llm_log_excel_path=llm_log_excel_path,
@@ -5114,9 +5121,12 @@ def main() -> None:
         )
 
         # 최종 결과가 저장됐으므로 Gemini 중간 저장은 더 이상 필요 없다.
+        failure_step = "로컬 체크포인트 정리"
         remove_checkpoint(llm_checkpoint_path(input_excel_path))
 
     except Exception:
+        if os.getenv("CAMPAIGN_NONINTERACTIVE") == "1":
+            print(f"LLM 단계 실패 위치: {failure_step}", file=sys.stderr, flush=True)
         cleanup_temporary_results(
             temporary_llm_log_path=temporary_llm_log_path,
             temporary_output_path=temporary_output_path,
