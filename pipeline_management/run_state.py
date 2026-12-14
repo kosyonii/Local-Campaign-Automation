@@ -49,6 +49,8 @@ def _new_data(execution: str) -> dict:
     return {
         "version": 1,
         "execution": execution,
+        # 이 차수를 맡았던 실행 전체. 넘겨받힌 실행의 재시도를 알아보는 데 쓴다.
+        "executions": [execution],
         "attempt": 0,
         "attempt_started_at": None,
         "state": "running",
@@ -111,7 +113,7 @@ def load_run(bucket: storage.Bucket, prefix: str, number: int) -> RunState | Non
 def find_run(bucket: storage.Bucket, prefix: str, execution: str) -> RunState | None:
     for number in reversed(run_numbers(bucket, prefix)):
         state = load_run(bucket, prefix, number)
-        if state is not None and state.data["execution"] == execution:
+        if state is not None and execution in state.data["executions"]:
             return state
     return None
 
@@ -139,7 +141,14 @@ def start_attempt(state: RunState, execution: str, now: datetime) -> None:
         data["attempt"] += 1
         data["attempt_started_at"] = now.strftime(TIME_FORMAT)
         data["execution"] = execution
+        if execution not in data["executions"]:
+            data["executions"].append(execution)
         state.save()
+
+
+def taken_over(state: RunState, execution: str) -> bool:
+    """이 실행이 맡았던 차수를 다른 실행이 넘겨받았는지."""
+    return execution in state.data["executions"] and state.data["execution"] != execution
 
 
 def stage_started(state: RunState, module: str, now: datetime) -> None:

@@ -40,6 +40,7 @@ from .run_state import (
     stage_result,
     stage_started,
     start_attempt,
+    taken_over,
 )
 from .settings import load_config_section
 from .stage_store import (
@@ -419,8 +420,8 @@ def run_attempt(
     run_paths = PipelineRunPaths(
         input_date=input_date,
         run_number=state.number,
-        output_dir=OUTPUT_ROOT / "cloud-runs" / f"{state.number:02d}" / input_date,
-        media_dir=MEDIA_ROOT / "cloud-runs" / f"{state.number:02d}" / input_date,
+        output_dir=OUTPUT_ROOT / "cloud-runs" / f"{input_date}_{state.number}차",
+        media_dir=MEDIA_ROOT / "cloud-runs" / f"{input_date}_{state.number}차",
     )
     notes: list[str] = []
     failed = False
@@ -455,10 +456,12 @@ def main() -> int:
     parser.add_argument("--end")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resend-run", type=int, help="Retry Slack delivery for a published run")
-    mode.add_argument("--collect-only", action="store_true", help="Run and save without sending")
     mode.add_argument("--deliver", action="store_true", help="Send the latest successful run")
     mode.add_argument("--resume-run", type=int, help="Finish an unsuccessful run and send it")
+    parser.add_argument("--collect-only", action="store_true", help="Run and save without sending")
     args = parser.parse_args()
+    if args.collect_only and (args.resend_run is not None or args.deliver):
+        parser.error("--collect-only cannot be used with --resend-run or --deliver.")
     if bool(args.start) != bool(args.end):
         parser.error("Provide both --start and --end, or omit both.")
     if args.resend_run is not None and args.resend_run < 1:
@@ -497,16 +500,23 @@ def main() -> int:
             if state is None:
                 print(f"없는 차수입니다: {args.resume_run:02d}", file=sys.stderr)
                 return 1
+        else:
+            state = find_run(bucket, prefix, execution) if attempt > 0 else None
+            if state is None:
+                state = create_run(bucket, prefix, execution)
+
+        if taken_over(state, execution):
+            # 정상 종료해야 Cloud Run이 다시 시작하지 않는다.
+            print(f"다른 실행이 넘겨받은 차수라 종료합니다: {state.path}", flush=True)
+            return 0
+
+        if args.resume_run is not None:
             if state.data["execution"] != execution:
                 if state.data["state"] == "succeeded":
                     print(f"이미 성공한 차수입니다: {args.resume_run:02d}", file=sys.stderr)
                     return 1
                 archive_delivery_records(bucket, state)
                 state.data.update(state="running", summary="", files=[])
-        else:
-            state = find_run(bucket, prefix, execution) if attempt > 0 else None
-            if state is None:
-                state = create_run(bucket, prefix, execution)
 
         if state.data["state"] == "running" and not run_attempt(
             bucket, state, start, end, period, execution, is_last,

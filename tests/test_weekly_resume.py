@@ -3,6 +3,8 @@ import json
 import openpyxl
 import pytest
 
+from data_collection import media_extractor, sprinklr_export_excel
+from data_processing import llm_analysis_pipeline, raw_to_processed
 from pipeline_management import pipeline_service, weekly_batch
 from pipeline_management.checkpoint_utils import CHECKPOINT_STORAGE_PREFIX_ENV
 from pipeline_management.failure_info import ModuleExecutionError
@@ -36,6 +38,7 @@ class Cloud:
         self.slack.texts = []
         self.calls = []
         self.environments = {}
+        self.run_paths = {}
         self.failing = None
         self.dying = None
         self.containers = 0
@@ -96,6 +99,7 @@ class Cloud:
     ):
         self.calls.append(module_name)
         self.environments[module_name] = environment_overrides
+        self.run_paths[module_name] = run_paths
         log_callback(f"실행 시작: {module_name}")
         artifacts = pipeline_service.build_expected_run_artifacts(run_paths)
         assert all(artifacts[key].is_file() for key in REQUIRED_INPUTS[module_name])
@@ -333,3 +337,75 @@ def test_missing_final_excel_is_noted(cloud, monkeypatch):
 
     assert cloud.run("--collect-only", execution=None) == 1
     assert "최종 Excel이 생성되지 않았습니다." in cloud.status(1)["summary"]
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_run_folders_pass_the_stage_module_checks(cloud, monkeypatch, number):
+    if number == 2:
+        cloud.bucket.store[f"{PREFIX}/runs/01/manifest.json"] = "{}"
+    assert cloud.run("--collect-only") == 0
+    run_paths = cloud.run_paths[MEDIA]
+    for name, value in pipeline_service.build_module_environment(run_paths).items():
+        if name.startswith("LOCAL_CAMPAIGN_"):
+            monkeypatch.setenv(name, value)
+
+    assert media_extractor.resolve_execution_directories("261213", None, None)[2] == number
+    assert llm_analysis_pipeline.resolve_execution_output_dir(None, "261213", True)[2] == number
+    raw_to_processed.validate_output_directory_name(run_paths.output_dir, "261213")
+    sprinklr_export_excel.validate_output_directory_name(run_paths.output_dir, "261213")
+
+
+def test_retry_of_taken_over_execution_does_not_start_a_new_run(cloud):
+    cloud.die_at(LLM)
+    with pytest.raises(KeyboardInterrupt):
+        cloud.run(execution="e1")
+    cloud.die_at(None)
+    assert cloud.run("--resume-run", "1", execution="e2") == 0
+    cloud.calls.clear()
+
+    assert cloud.run(attempt=1, execution="e1") == 0
+
+    assert cloud.run_numbers() == [1] and cloud.calls == []
+    assert len(cloud.slack.messages) == 1
+
+
+def test_retry_of_taken_over_resume_does_not_take_the_run_back(cloud):
+    cloud.die_at(LLM)
+    for execution, flags in (("e1", ()), ("e2", ("--resume-run", "1")), ("e3", ("--resume-run", "1"))):
+        with pytest.raises(KeyboardInterrupt):
+            cloud.run(*flags, execution=execution)
+    cloud.die_at(None)
+    cloud.calls.clear()
+
+    assert cloud.run("--resume-run", "1", attempt=1, execution="e2") == 0
+
+    assert cloud.calls == [] and cloud.status(1)["execution"] == "e3"
+
+
+def test_retry_of_a_resume_keeps_working_on_the_run(cloud):
+    cloud.fail_at(LLM)
+    assert cloud.run("--collect-only", execution=None) == 1
+    assert cloud.run("--resume-run", "1", execution="e2") == 1
+    cloud.fail_at(None)
+
+    assert cloud.run("--resume-run", "1", attempt=1, execution="e2") == 0
+
+    assert cloud.run_numbers() == [1] and cloud.status(1)["state"] == "succeeded"
+
+
+def test_resume_run_can_save_without_sending(cloud):
+    cloud.fail_at(LLM)
+    assert cloud.run("--collect-only", execution=None) == 1
+    cloud.fail_at(None)
+
+    assert cloud.run("--resume-run", "1", "--collect-only", execution="e2") == 0
+
+    assert cloud.status(1)["state"] == "succeeded" and cloud.slack.messages == []
+    assert cloud.run("--deliver", execution="e3") == 0
+    assert len(cloud.slack.messages) == 1
+
+
+@pytest.mark.parametrize("flags", [("--deliver",), ("--resend-run", "1")])
+def test_collect_only_is_rejected_with_send_only_modes(cloud, flags):
+    with pytest.raises(SystemExit):
+        cloud.run("--collect-only", *flags)
