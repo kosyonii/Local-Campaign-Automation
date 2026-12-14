@@ -1,3 +1,4 @@
+from pathlib import Path
 from threading import Lock
 
 import pytest
@@ -15,6 +16,15 @@ class FakeBlob:
 
     def exists(self):
         return self.name in self.store
+
+    def upload_from_filename(self, path, **kwargs):
+        self.upload_from_string(Path(path).read_bytes(), **kwargs)
+
+    def download_to_filename(self, path):
+        if self.name not in self.store:
+            raise NotFound(self.name)
+        data = self.store[self.name]
+        Path(path).write_bytes(data.encode() if isinstance(data, str) else data)
 
     def delete(self):
         with self.lock:
