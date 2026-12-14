@@ -90,8 +90,11 @@ def record_result(line: str, results: dict[str, str]) -> None:
 
 
 def create_slack_client(token: str) -> WebClient:
+    client = WebClient(token=token)
     # 429는 Slack이 요청을 처리하지 않은 것이므로 다시 보내도 중복되지 않는다.
-    return WebClient(token=token, retry_handlers=[RateLimitErrorRetryHandler(max_retry_count=3)])
+    # 5xx는 이미 전달됐을 수 있어 자동 재시도하지 않는다(--resend-run 사용).
+    client.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
+    return client
 
 
 def parse_recipients(value: str) -> list[str]:
