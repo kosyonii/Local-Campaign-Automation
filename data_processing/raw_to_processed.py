@@ -1128,12 +1128,14 @@ def checkpoint_paths(
 def load_checkpoint(
     checkpoint_xlsx_path: Path,
     checkpoint_json_path: Path,
+    expected_fingerprint: str | None = None,
 ):
     """
     이전 실행이 남긴 체크포인트가 있으면 불러온다.
 
-    둘 중 하나라도 없거나 손상되어 읽을 수 없으면
-    (None, None)을 반환해 처음부터 새로 시작하게 한다.
+    둘 중 하나라도 없거나 손상되어 읽을 수 없거나, expected_fingerprint를
+    준 경우 다른 입력 기준으로 만들어졌으면 (None, None)을 반환해
+    처음부터 새로 시작하게 한다.
     """
 
     if (
@@ -1157,6 +1159,13 @@ def load_checkpoint(
             "처음부터 다시 시작합니다: "
             f"{type(exc).__name__}: {exc}"
         )
+        return None, None
+
+    if (
+        expected_fingerprint is not None
+        and progress.get("source_fingerprint") != expected_fingerprint
+    ):
+        print("[WARNING] 입력 파일이 바뀐 체크포인트라 처음부터 다시 시작합니다.")
         return None, None
 
     return workbook, progress
@@ -1366,10 +1375,6 @@ def main() -> None:
     print(f"Input file: {input_path}")
     print(f"Output file: {output_path}")
 
-    checkpoint_workbook, checkpoint_progress = load_checkpoint(
-        checkpoint_xlsx_path,
-        checkpoint_json_path,
-    )
     cloud_checkpoint = os.environ.get("CAMPAIGN_CHECKPOINT_STORAGE_PREFIX")
     require_checkpoint = os.environ.get("CAMPAIGN_REQUIRE_CHECKPOINT") == "1"
     checkpoint_publisher = None
@@ -1379,9 +1384,12 @@ def main() -> None:
 
         fingerprint = source_fingerprint(input_path)
         checkpoint_publisher = publish_checkpoint
-    if require_checkpoint and (
-        checkpoint_workbook is None or checkpoint_progress.get("source_fingerprint") != fingerprint
-    ):
+    checkpoint_workbook, checkpoint_progress = load_checkpoint(
+        checkpoint_xlsx_path,
+        checkpoint_json_path,
+        fingerprint,
+    )
+    if require_checkpoint and checkpoint_workbook is None:
         raise RuntimeError("Cloud raw processing resume requires a matching checkpoint")
 
     try:

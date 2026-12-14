@@ -3,12 +3,13 @@
 - 3분(기본)마다 진행 상태를 JSON으로 저장한다.
 - 임시 파일에 쓴 뒤 os.replace로 교체하므로, 저장 도중 프로세스가 죽어도
   기존 체크포인트는 손상되지 않는다.
-- 입력 파일의 fingerprint(수정 시각 + 크기)를 함께 저장해, 입력이 바뀐 뒤에는
+- 입력 파일의 fingerprint(내용 해시)를 함께 저장해, 입력이 바뀐 뒤에는
   옛 체크포인트를 무시하고 처음부터 시작한다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -46,13 +47,16 @@ def publish_checkpoint(*paths: Path) -> None:
 
 
 def source_fingerprint(*paths: Path) -> str:
-    """입력 파일들의 수정 시각과 크기로 fingerprint 문자열을 만든다."""
+    """입력 파일들의 내용으로 fingerprint 문자열을 만든다.
+
+    버킷에서 다시 내려받아 수정 시각이 달라져도 같은 입력으로 판단한다.
+    """
 
     parts: list[str] = []
 
     for path in paths:
-        stat = Path(path).stat()
-        parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
+        with Path(path).open("rb") as source:
+            parts.append(hashlib.file_digest(source, "sha256").hexdigest())
 
     return "|".join(parts)
 
