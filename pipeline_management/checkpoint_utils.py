@@ -17,6 +17,19 @@ from pathlib import Path
 from typing import Any
 
 CHECKPOINT_INTERVAL_SECONDS = 180.0
+CHECKPOINT_STORAGE_PREFIX_ENV = "CAMPAIGN_CHECKPOINT_STORAGE_PREFIX"
+REQUIRE_LLM_CHECKPOINT_ENV = "CAMPAIGN_REQUIRE_LLM_CHECKPOINT"
+REQUIRE_CHECKPOINT_ENV = "CAMPAIGN_REQUIRE_CHECKPOINT"
+
+
+def publish_checkpoint(*paths: Path) -> None:
+    prefix = os.environ.get(CHECKPOINT_STORAGE_PREFIX_ENV)
+    if not prefix:
+        return
+
+    from .cloud_artifacts import upload_checkpoints
+
+    upload_checkpoints(prefix, paths)
 
 
 def source_fingerprint(*paths: Path) -> str:
@@ -95,10 +108,13 @@ class PeriodicCheckpoint:
         path: Path,
         fingerprint: str,
         interval_seconds: float = CHECKPOINT_INTERVAL_SECONDS,
+        *,
+        companion_paths: tuple[Path, ...] = (),
     ) -> None:
         self.path = Path(path)
         self.fingerprint = fingerprint
         self.interval_seconds = interval_seconds
+        self.companion_paths = companion_paths
         self._lock = threading.Lock()
         self._last_saved = time.monotonic()
 
@@ -120,6 +136,7 @@ class PeriodicCheckpoint:
             state = dict(build_state())
             state["source_fingerprint"] = self.fingerprint
             atomic_write_json(self.path, state)
+            publish_checkpoint(self.path, *self.companion_paths)
             self._last_saved = now
 
         print(f"[CHECKPOINT] 저장 완료: {self.path.name}")

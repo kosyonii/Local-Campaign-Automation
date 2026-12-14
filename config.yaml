@@ -6,8 +6,15 @@
 # 5. flag_product_scope           모바일·비모바일 제품 범위 판정 기준
 # 6. flag_partner_scope           파트너 게시물의 당사 관련성 판정 기준
 # 7. flag_follower_rule           팔로워 수 기준과 적용 채널·위젯
+# 8. cloud.artifacts              Cloud Run 체크포인트 및 단계별 엑셀 보관
 
 write_timing_csv: true
+
+cloud:
+  artifacts:
+    # LLM 재개에 필요한 입력 엑셀과 미디어도 함께 보관합니다.
+    checkpoints: true
+    stage_excels: true
 
 gemini:
   model: gemini-4-hydrogen

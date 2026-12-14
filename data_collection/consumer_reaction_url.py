@@ -32,6 +32,7 @@ from data_collection.comment_extractor import (
     INSTAGRAM_PREFETCH_MAX_WORKERS,
     YOUTUBE_PREFETCH_MAX_WORKERS,
 )
+from pipeline_management.checkpoint_utils import REQUIRE_CHECKPOINT_ENV, publish_checkpoint
 from pipeline_management.pipeline_run_paths import RUN_FOLDER_SUFFIX
 from pipeline_management.timing_csv import append_timing_rows
 from data_processing.raw_to_processed import (
@@ -265,6 +266,7 @@ def make_checkpoint_saver(
             encoding="utf-8",
         )
         os.replace(temp_json_path, checkpoint_json_path)
+        publish_checkpoint(checkpoint_json_path, checkpoint_xlsx_path)
 
         state["last_saved_at"] = now
 
@@ -532,6 +534,8 @@ def main() -> None:
         checkpoint_json_path,
         excel_fingerprint,
     )
+    if checkpoint_workbook is None and os.environ.get(REQUIRE_CHECKPOINT_ENV) == "1":
+        raise RuntimeError("Cloud reaction resume requires a matching checkpoint")
 
     try:
         if checkpoint_workbook is not None:

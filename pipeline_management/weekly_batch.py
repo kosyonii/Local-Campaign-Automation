@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import traceback
 from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from pathlib import Path
@@ -17,14 +18,29 @@ from openpyxl.styles import Font
 from slack_sdk import WebClient
 from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
+from .checkpoint_utils import (
+    CHECKPOINT_STORAGE_PREFIX_ENV,
+    REQUIRE_CHECKPOINT_ENV,
+    REQUIRE_LLM_CHECKPOINT_ENV,
+)
+from .cloud_artifacts import (
+    RESUME_STAGES,
+    artifact_settings,
+    restore_stage_inputs,
+    stage_input_path,
+    upload_llm_inputs,
+    upload_stage_input,
+    upload_stage_excels,
+)
 from .gemini_client import gemini_api_key
-from .pipeline_run_paths import PROJECT_ROOT
+from .pipeline_run_paths import OUTPUT_ROOT, PROJECT_ROOT, PipelineRunPaths
 from .pipeline_service import (
     PIPELINE_MODULES,
     PipelineProgress,
     build_expected_run_artifacts,
     normalize_pipeline_datetimes,
     run_local_campaign_pipeline,
+    run_module,
 )
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -241,11 +257,23 @@ def main() -> int:
     mode.add_argument("--resend-run", type=int, help="Retry Slack delivery for a published run")
     mode.add_argument("--collect-only", action="store_true", help="Run and save without sending")
     mode.add_argument("--deliver", action="store_true", help="Send the latest saved run")
+    mode.add_argument("--resume-llm-run", type=int, help="Resume LLM from a prior run without sending")
+    mode.add_argument("--resume-run", type=int, help="Source run number for a single-stage resume")
+    parser.add_argument("--resume-stage", choices=RESUME_STAGES)
     args = parser.parse_args()
     if bool(args.start) != bool(args.end):
         parser.error("Provide both --start and --end, or omit both.")
     if args.resend_run is not None and args.resend_run < 1:
         parser.error("--resend-run must be a positive integer.")
+    if args.resume_llm_run is not None and args.resume_llm_run < 1:
+        parser.error("--resume-llm-run must be a positive integer.")
+    if (args.resume_run is None) != (args.resume_stage is None):
+        parser.error("Provide --resume-run and --resume-stage together.")
+    if args.resume_run is not None and args.resume_run < 1:
+        parser.error("--resume-run must be a positive integer.")
+    source_run = args.resume_llm_run if args.resume_run is None else args.resume_run
+    resume_stage = "llm" if args.resume_llm_run is not None else args.resume_stage
+    resume_module = RESUME_STAGES[resume_stage] if resume_stage is not None else None
 
     requested = (args.start, args.end) if args.start else previous_week(datetime.now(SEOUL))
     start, end, start_text, end_text = normalize_pipeline_datetimes(*requested)
@@ -265,12 +293,15 @@ def main() -> int:
         deliver_run(bucket, prefix, latest, recipients, token)
         return 0
 
+    save_checkpoints, save_stage_excels = artifact_settings()
+    collect_only = args.collect_only or resume_module is not None
     run = reserve_run(bucket, prefix)
     state_path = f"{prefix}/runs/{run:02d}"
     stages = dict.fromkeys(PIPELINE_MODULES, "미실행")
     results: dict[str, str] = {}
     notes: list[str] = []
     timings: dict[str, list[datetime]] = {}
+    resume_artifacts: list[str] = []
 
     def progress(event: PipelineProgress) -> None:
         stages[event.module_name] = "성공" if event.status == "completed" else "실행 중"
@@ -280,18 +311,76 @@ def main() -> int:
         record_timing(line, timings, datetime.now(SEOUL))
         record_result(line, results)
 
+    def publish_stage(module_name: str, run_paths: PipelineRunPaths) -> None:
+        if save_checkpoints:
+            upload_llm_inputs(bucket, state_path, module_name, run_paths)
+            artifacts = build_expected_run_artifacts(run_paths)
+            if module_name == RESUME_STAGES["sprinklr"]:
+                upload_stage_input(bucket, state_path, artifacts["raw_excel"])
+            elif module_name == RESUME_STAGES["raw"]:
+                upload_stage_input(bucket, state_path, artifacts["formatted_excel"])
+        if save_stage_excels or resume_module is not None:
+            uploaded = upload_stage_excels(
+                bucket, state_path, module_name, run_paths, require_output=resume_module is not None
+            )
+            if resume_module is not None:
+                resume_artifacts.extend(uploaded)
+
     report: Path | None = None
     failed = False
+    previous_checkpoint_prefix = os.environ.get(CHECKPOINT_STORAGE_PREFIX_ENV)
+    if save_checkpoints:
+        os.environ[CHECKPOINT_STORAGE_PREFIX_ENV] = f"{state_path}/checkpoints"
+    else:
+        os.environ.pop(CHECKPOINT_STORAGE_PREFIX_ENV, None)
     try:
-        if not gemini_api_key():
+        if resume_module in (None, RESUME_STAGES["llm"]) and not gemini_api_key():
             notes.append("GEMINI_API_KEY 설정을 확인하세요.")
             raise RuntimeError("Gemini API key missing")
-        result = run_local_campaign_pipeline(start, end, log_callback=log, progress_callback=progress)
-        candidate = build_expected_run_artifacts(result.run_paths)["llm_completed_excel"]
-        if not candidate.is_file():
-            notes.append("최종 Excel이 생성되지 않았습니다.")
-            raise FileNotFoundError(candidate.name)
-        report = candidate
+        if resume_module is None:
+            result = run_local_campaign_pipeline(
+                start,
+                end,
+                log_callback=log,
+                progress_callback=progress,
+                artifact_callback=publish_stage if save_checkpoints or save_stage_excels else None,
+            )
+            run_paths = result.run_paths
+            candidate = build_expected_run_artifacts(run_paths)["llm_completed_excel"]
+            if not candidate.is_file():
+                notes.append("최종 Excel이 생성되지 않았습니다.")
+                raise FileNotFoundError(candidate.name)
+            report = candidate
+        else:
+            input_date = end.strftime("%y%m%d")
+            source_path = f"{prefix}/runs/{source_run:02d}"
+            output_dir = OUTPUT_ROOT / f"cloud-resume-{run:02d}" / input_date
+            output_dir.mkdir(parents=True, exist_ok=False)
+            stages[resume_module] = "실행 중"
+            notes.append(f"재개 대상: {resume_module}, 원본 실행 {source_run:02d}차")
+            try:
+                run_paths = restore_stage_inputs(bucket, source_path, resume_module, input_date, output_dir)
+            except (NotFound, ValueError) as exc:
+                print(f"재개 입력 복원 실패 ({source_path}): {exc}", flush=True)
+                raise
+            if save_checkpoints:
+                source = stage_input_path(resume_module, run_paths)
+                if source is not None:
+                    upload_stage_input(bucket, state_path, source)
+                if resume_stage == "llm":
+                    for stage in ("reaction", "media"):
+                        upload_llm_inputs(bucket, state_path, RESUME_STAGES[stage], run_paths)
+            checkpoint_env = REQUIRE_LLM_CHECKPOINT_ENV if resume_stage == "llm" else REQUIRE_CHECKPOINT_ENV
+            module_inputs = [start_text, end_text] if resume_stage == "sprinklr" else [input_date]
+            run_module(
+                resume_module,
+                module_inputs,
+                run_paths,
+                log_callback=log,
+                artifact_callback=publish_stage,
+                environment_overrides={checkpoint_env: "1"},
+            )
+            stages[resume_module] = "성공"
     except Exception as exc:
         failed = True
         incomplete = [module for module, status in stages.items() if status == "실행 중"]
@@ -299,6 +388,12 @@ def main() -> int:
             stages[module] = "실패" if len(incomplete) == 1 else "완료 기록 없음"
         notes.append(f"실패 유형 {type(exc).__name__}. Cloud Run 실행 로그에서 오류와 실패 단계를 확인하세요.")
         print(notes[-1], flush=True)
+        print(f"실패 상세: {type(exc).__name__}: {exc}\n{traceback.format_exc()}", flush=True)
+    finally:
+        if previous_checkpoint_prefix is None:
+            os.environ.pop(CHECKPOINT_STORAGE_PREFIX_ENV, None)
+        else:
+            os.environ[CHECKPOINT_STORAGE_PREFIX_ENV] = previous_checkpoint_prefix
 
     with TemporaryDirectory() as scratch:
         status_name = f"{end:%y%m%d}_run_status_{run:02d}.xlsx"
@@ -315,19 +410,25 @@ def main() -> int:
             for name, path in files.items():
                 bucket.blob(f"{prefix}/{name}").upload_from_filename(path, if_generation_match=0)
         except Exception as exc:
-            if not args.collect_only:
+            if not collect_only:
                 notify(recipients, token, f"Weekly Local Campaign Collector {run:02d}차 저장 실패\n조회 기간: {period}\n{type(exc).__name__}")
             raise
         state = "실행 실패. 확인 필요." if failed else "생성 완료. 수집 결과 확인."
         summary = f"Weekly Local Campaign Collector {run:02d}차 {state}\n조회 기간: {period}"
-        if failed:
-            summary += f"\n{notes[-1]}"
-        bucket.blob(f"{state_path}/manifest.json").upload_from_string(
-            json.dumps({"files": list(files), "summary": summary}),
+        if notes:
+            summary += "\n" + "\n".join(notes)
+        manifest_name = "resume.json" if resume_module is not None else "manifest.json"
+        manifest = {"files": list(files), "summary": summary}
+        if resume_module is not None:
+            manifest.update(
+                source_run=source_run, stage=resume_stage, failed=failed, stage_files=resume_artifacts
+            )
+        bucket.blob(f"{state_path}/{manifest_name}").upload_from_string(
+            json.dumps(manifest),
             content_type="application/json",
             if_generation_match=0,
         )
-        if not args.collect_only:
+        if not collect_only:
             send_report(bucket, state_path, files, summary, recipients, token)
 
     return int(failed)

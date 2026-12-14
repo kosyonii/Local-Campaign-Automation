@@ -23,6 +23,7 @@ from urllib3.util.retry import Retry
 
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
+    REQUIRE_CHECKPOINT_ENV,
     checkpoint_json_path,
     load_checkpoint_json,
     source_fingerprint,
@@ -3828,11 +3829,16 @@ def main() -> None:
     checkpoint = PeriodicCheckpoint(
         path=checkpoint_json_path(output_excel_path, "media"),
         fingerprint=source_fingerprint(input_excel_path),
+        companion_paths=(media_dir.with_name(f".{media_dir.name}.partial"),),
     )
     saved_checkpoint = load_checkpoint_json(
         checkpoint.path,
         checkpoint.fingerprint,
     )
+    if os.environ.get(REQUIRE_CHECKPOINT_ENV) == "1" and (
+        saved_checkpoint is None or not checkpoint.companion_paths[0].is_dir()
+    ):
+        raise RuntimeError("Cloud media resume requires a matching checkpoint and partial media")
 
     (
         temporary_excel_path,

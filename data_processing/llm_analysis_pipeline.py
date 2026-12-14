@@ -32,6 +32,7 @@ from pipeline_management.settings import (
 
 from pipeline_management.checkpoint_utils import (
     PeriodicCheckpoint,
+    REQUIRE_LLM_CHECKPOINT_ENV,
     checkpoint_json_path,
     load_checkpoint_json,
     remove_checkpoint,
@@ -2960,6 +2961,9 @@ def run_llm_pipeline(
             checkpoint.path,
             checkpoint.fingerprint,
         )
+
+        if saved_checkpoint is None and os.environ.get(REQUIRE_LLM_CHECKPOINT_ENV) == "1":
+            raise RuntimeError("Cloud LLM resume requires a matching checkpoint")
 
         if saved_checkpoint is not None:
             for record in saved_checkpoint.get("results", []):

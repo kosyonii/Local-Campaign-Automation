@@ -24,11 +24,11 @@ import os
 import re
 import socket
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from openpyxl import load_workbook
-
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUTPUT_BASE_DIR = BASE_DIR / "output"
@@ -1168,6 +1168,9 @@ def make_checkpoint_saver(
     checkpoint_json_path: Path,
     completed_sheets: set[str],
     interval_seconds: float = CHECKPOINT_INTERVAL_SECONDS,
+    *,
+    fingerprint: str | None = None,
+    checkpoint_publisher: Callable[[Path, Path], None] | None = None,
 ):
     """
     workbook + 진행 상태를 주기적으로(interval_seconds마다) 원자적으로
@@ -1217,6 +1220,8 @@ def make_checkpoint_saver(
                 timezone.utc
             ).isoformat(),
         }
+        if fingerprint is not None:
+            payload["source_fingerprint"] = fingerprint
 
         temp_json_path = checkpoint_json_path.with_suffix(
             ".tmp.json"
@@ -1233,6 +1238,8 @@ def make_checkpoint_saver(
             temp_json_path,
             checkpoint_json_path,
         )
+        if checkpoint_publisher is not None:
+            checkpoint_publisher(checkpoint_json_path, checkpoint_xlsx_path)
 
         state["last_saved_at"] = now
 
@@ -1363,6 +1370,19 @@ def main() -> None:
         checkpoint_xlsx_path,
         checkpoint_json_path,
     )
+    cloud_checkpoint = os.environ.get("CAMPAIGN_CHECKPOINT_STORAGE_PREFIX")
+    require_checkpoint = os.environ.get("CAMPAIGN_REQUIRE_CHECKPOINT") == "1"
+    checkpoint_publisher = None
+    fingerprint = None
+    if cloud_checkpoint or require_checkpoint:
+        from pipeline_management.checkpoint_utils import publish_checkpoint, source_fingerprint
+
+        fingerprint = source_fingerprint(input_path)
+        checkpoint_publisher = publish_checkpoint
+    if require_checkpoint and (
+        checkpoint_workbook is None or checkpoint_progress.get("source_fingerprint") != fingerprint
+    ):
+        raise RuntimeError("Cloud raw processing resume requires a matching checkpoint")
 
     try:
         if checkpoint_workbook is not None:
@@ -1409,6 +1429,8 @@ def main() -> None:
             checkpoint_xlsx_path=checkpoint_xlsx_path,
             checkpoint_json_path=checkpoint_json_path,
             completed_sheets=completed_sheets,
+            fingerprint=fingerprint,
+            checkpoint_publisher=checkpoint_publisher,
         )
 
         processed_sheet_count = 0

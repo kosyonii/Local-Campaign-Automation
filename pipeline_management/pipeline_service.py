@@ -417,6 +417,8 @@ def run_module(
     *,
     module_arguments: list[str] | None = None,
     log_callback: LogCallback | None = None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
+    environment_overrides: dict[str, str] | None = None,
 ) -> None:
     """
     기존 하위 모듈의 input() 계약을 그대로 유지하면서 실행한다.
@@ -450,6 +452,8 @@ def run_module(
             run_paths=run_paths
         )
     )
+    if environment_overrides is not None:
+        module_environment.update(environment_overrides)
 
     _emit_log(
         log_callback=log_callback,
@@ -569,6 +573,9 @@ def run_module(
             f"Media 폴더: {run_paths.media_dir}"
         )
 
+    if artifact_callback is not None:
+        artifact_callback(module_name, run_paths)
+
     _emit_log(
         f"✅ 실행 완료: {module_name}",
         log_callback=log_callback,
@@ -607,6 +614,7 @@ def run_local_campaign_pipeline(
     *,
     log_callback: LogCallback | None = None,
     progress_callback: ProgressCallback | None = None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
     check_google_adc: bool = True,
 ) -> PipelineRunResult:
     """
@@ -756,6 +764,7 @@ def run_local_campaign_pipeline(
                 run_number=run_paths.run_number,
                 run_paths=run_paths,
                 log_callback=log_callback,
+                artifact_callback=artifact_callback,
             )
 
             for concurrent_module in CONCURRENT_STEP_MODULES:
@@ -784,6 +793,7 @@ def run_local_campaign_pipeline(
             module_inputs=module_inputs,
             run_paths=run_paths,
             log_callback=log_callback,
+            artifact_callback=artifact_callback,
         )
 
         _emit_progress(
@@ -1322,6 +1332,7 @@ def run_2b_and_3_concurrently(
     overwrite_existing: bool = False,
     log_callback: LogCallback | None = None,
     run_paths=None,
+    artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
 ) -> None:
     """
     (5) 2b(소비자 반응 URL 추출)와 3단계(media_extractor)를 동시에 실행한다.
@@ -1379,6 +1390,7 @@ def run_2b_and_3_concurrently(
                     module_name
                 ),
                 log_callback=log_queue.put,
+                artifact_callback=artifact_callback,
             )
         except BaseException as exc:
             with errors_lock:
