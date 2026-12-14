@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
@@ -12,6 +13,12 @@ import threading
 import time
 from typing import Callable, Literal
 
+from .failure_info import (
+    ModuleExecutionError,
+    failure_reason,
+    log_error,
+    mask_secrets,
+)
 from .pipeline_run_paths import (
     BUZZ_VOLUME_MODULE,
     BUZZ_VOLUME_PAYLOAD,
@@ -74,6 +81,10 @@ MODULE_OVERWRITE_ARGUMENTS = {
     "media_extractor.py": "--overwrite",
     "llm_analysis_pipeline.py": "--overwrite-results",
 }
+
+# 실패 시 ERROR 로그로 다시 남기는 줄 수와, 오류 줄을 찾으려고 보관하는 줄 수
+FAILURE_LOG_LINES = 20
+FAILURE_SCAN_LINES = 2000
 
 # 하위 모듈에 공통 실행 경로를 전달하기 위한 환경변수명
 ENV_INPUT_DATE = "LOCAL_CAMPAIGN_INPUT_DATE"
@@ -419,6 +430,7 @@ def run_module(
     log_callback: LogCallback | None = None,
     artifact_callback: Callable[[str, PipelineRunPaths], None] | None = None,
     environment_overrides: dict[str, str] | None = None,
+    failure_callback: Callable[[ModuleExecutionError], None] | None = None,
 ) -> None:
     """
     기존 하위 모듈의 input() 계약을 그대로 유지하면서 실행한다.
@@ -533,10 +545,13 @@ def run_module(
     )
     process.stdin.close()
 
+    output_lines: deque[str] = deque(maxlen=FAILURE_SCAN_LINES)
+
     if process.stdout is not None:
         for line in process.stdout:
+            output_lines.append(line.rstrip("\r\n"))
             _emit_log(
-                line.rstrip("\r\n"),
+                output_lines[-1],
                 log_callback=log_callback,
             )
 
@@ -565,13 +580,24 @@ def run_module(
     )
 
     if return_code != 0:
-        raise RuntimeError(
+        output = list(output_lines)
+        log_error(
+            f"{module_name} 실행 실패 (return code: {return_code})\n"
+            + mask_secrets("\n".join(output[-FAILURE_LOG_LINES:]))
+        )
+        error = ModuleExecutionError(
             f"{module_name} 실행 실패 "
             f"(return code: {return_code})\n"
             f"실행 차수: {run_paths.run_label}\n"
             f"Output 폴더: {run_paths.output_dir}\n"
-            f"Media 폴더: {run_paths.media_dir}"
+            f"Media 폴더: {run_paths.media_dir}",
+            module_name=module_name,
+            return_code=return_code,
+            reason=failure_reason(output, return_code),
         )
+        if failure_callback is not None:
+            failure_callback(error)
+        raise error
 
     if artifact_callback is not None:
         artifact_callback(module_name, run_paths)
