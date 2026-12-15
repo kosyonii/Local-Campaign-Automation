@@ -124,6 +124,7 @@ def _initialize_session_state() -> None:
         "missing_start_time": default_start.time(),
         "missing_end_date": default_end.date(),
         "missing_end_time": default_end.time(),
+        "missing_overwrite": False,
         "missing_last_logs": [],
         "missing_last_result": None,
         "missing_last_error": None,
@@ -1306,6 +1307,15 @@ def _render_missing_cases_tab() -> None:
                 step=timedelta(minutes=1),
             )
 
+        overwrite_existing = st.checkbox(
+            "기존 결과가 있으면 덮어쓰기 허용",
+            key="missing_overwrite",
+            help=(
+                "4단계 전체를 다시 실행합니다. "
+                "Sprinklr 재조회와 Gemini 전체 행 재호출이 발생합니다."
+            ),
+        )
+
         submitted = st.form_submit_button(
             "▶ Run Missing Cases Pipeline",
             type="primary",
@@ -1373,7 +1383,7 @@ def _render_missing_cases_tab() -> None:
         if predicted_output.exists() or predicted_media.exists():
             st.warning(
                 "같은 작업 날짜의 누락 Output/Media 폴더가 이미 존재합니다. "
-                "기존 누락 run_pipeline.py의 기존 결과 보호/덮어쓰기 규칙이 그대로 적용됩니다."
+                "덮어쓰기를 허용하지 않으면 실행이 중단되고, 허용하면 기존 결과가 교체됩니다."
             )
 
     if submitted:
@@ -1492,6 +1502,7 @@ def _render_missing_cases_tab() -> None:
                 start_datetime=start_datetime,
                 end_datetime=end_datetime,
                 query_text=query_text,
+                overwrite_existing=overwrite_existing,
                 log_callback=log_callback,
                 progress_callback=progress_callback,
             )

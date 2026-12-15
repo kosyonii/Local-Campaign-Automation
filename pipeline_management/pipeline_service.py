@@ -2196,6 +2196,7 @@ def run_missing_cases_pipeline(
     end_datetime: datetime | str,
     query_text: str,
     *,
+    overwrite_existing: bool = False,
     log_callback: LogCallback | None = None,
     progress_callback: ProgressCallback | None = None,
     check_google_adc: bool = True,
@@ -2286,6 +2287,10 @@ def run_missing_cases_pipeline(
         log_callback=log_callback,
     )
     _emit_log(
+        f"덮어쓰기: {overwrite_existing}",
+        log_callback=log_callback,
+    )
+    _emit_log(
         f"누락 Output: {output_dir}",
         log_callback=log_callback,
     )
@@ -2310,12 +2315,16 @@ def run_missing_cases_pipeline(
     environment["PYTHONUTF8"] = "1"
     environment["PYTHONIOENCODING"] = "utf-8"
 
+    command = [
+        sys.executable,
+        "-m",
+        f"{MISSING_PACKAGE}.run_pipeline",
+    ]
+    if overwrite_existing:
+        command.append("--overwrite")
+
     process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            f"{MISSING_PACKAGE}.run_pipeline",
-        ],
+        command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

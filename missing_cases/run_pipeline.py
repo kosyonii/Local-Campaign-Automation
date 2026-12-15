@@ -38,6 +38,7 @@ def parse_datetime(
 def run_module(
     module_name: str,
     module_inputs: list[str],
+    overwrite: bool = False,
 ) -> None:
     """
     Python 모듈을 실행하고, 해당 모듈의 input()에 값을 순서대로 전달합니다.
@@ -75,8 +76,16 @@ def run_module(
 
     print("=" * 70)
 
+    command = [sys.executable, "-m", f"{MISSING_PACKAGE}.{module_path.stem}"]
+    if overwrite:
+        command.append(
+            "--overwrite-results"
+            if module_name == "llm_analysis_pipeline.py"
+            else "--overwrite"
+        )
+
     result = subprocess.run(
-        [sys.executable, "-m", f"{MISSING_PACKAGE}.{module_path.stem}"],
+        command,
         cwd=PROJECT_ROOT,
         input=stdin_text,
         text=True,
@@ -92,7 +101,7 @@ def run_module(
     print(f"[OK] 실행 완료: {module_name}")
 
 
-def main() -> None:
+def main(overwrite: bool = False) -> None:
     print("=" * 70)
     print("Local Campaign 전체 자동화 파이프라인")
     print("=" * 70)
@@ -160,6 +169,7 @@ def main() -> None:
             normalized_start_datetime,
             normalized_end_datetime,
         ],
+        overwrite=overwrite,
     )
 
     # =========================================================
@@ -174,6 +184,7 @@ def main() -> None:
         run_module(
             module_name=module_name,
             module_inputs=[input_date],
+            overwrite=overwrite,
         )
 
     print()
@@ -183,4 +194,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(overwrite="--overwrite" in sys.argv[1:])
