@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import yaml
@@ -53,6 +53,15 @@ def sprinklr_date_defaults() -> tuple[datetime | None, datetime | None]:
     if start_datetime > end_datetime:
         raise ValueError("sprinklr.start_datetime must be on or before sprinklr.end_datetime")
     return start_datetime, end_datetime
+
+
+def previous_week_range(today: date) -> tuple[datetime, datetime]:
+    """직전에 끝난 주(월 00:00 ~ 일 23:59)를 반환한다."""
+    monday = today - timedelta(days=today.weekday() + 7)
+    return (
+        datetime.combine(monday, time(0, 0)),
+        datetime.combine(monday + timedelta(days=6), time(23, 59)),
+    )
 
 
 def prompt_sprinklr_datetimes(start_prompt: str, end_prompt: str) -> tuple[str, str]:

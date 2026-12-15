@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 import traceback
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -17,7 +18,7 @@ from pipeline_management.pipeline_run_paths import (
     PROJECT_ROOT,
     pipeline_script_path,
 )
-from pipeline_management.settings import sprinklr_date_defaults
+from pipeline_management.settings import previous_week_range, sprinklr_date_defaults
 
 
 # =============================================================================
@@ -106,6 +107,10 @@ def _initialize_session_state() -> None:
     configured_start, configured_end = sprinklr_date_defaults()
     default_start = configured_start or (now - timedelta(days=1))
     default_end = configured_end or now
+    # 누락건은 로컬 캠페인과 같은 전주 월~일 (config 기본 기간과 무관)
+    missing_start, missing_end = previous_week_range(
+        datetime.now(ZoneInfo("Asia/Seoul")).date()
+    )
 
     defaults: dict[str, Any] = {
         # Full Pipeline
@@ -120,10 +125,10 @@ def _initialize_session_state() -> None:
         # Missing Cases
         "missing_query": "",
         "missing_query_initialized": False,
-        "missing_start_date": default_start.date(),
-        "missing_start_time": default_start.time(),
-        "missing_end_date": default_end.date(),
-        "missing_end_time": default_end.time(),
+        "missing_start_date": missing_start.date(),
+        "missing_start_time": missing_start.time(),
+        "missing_end_date": missing_end.date(),
+        "missing_end_time": missing_end.time(),
         "missing_overwrite": False,
         "missing_last_logs": [],
         "missing_last_result": None,
