@@ -1,0 +1,26 @@
+FROM python:3.14-slim
+
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONUTF8=1 CAMPAIGN_NONINTERACTIVE=1
+
+COPY requirements.txt ./
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN sed '/^streamlit[[:space:]]*$/d' requirements.txt > /tmp/cloud-requirements.txt \
+    && pip install --no-cache-dir -r /tmp/cloud-requirements.txt google-cloud-storage slack-sdk tzdata
+RUN python -m playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY config.yaml ./
+COPY pipeline_management/ pipeline_management/
+COPY data_collection/ data_collection/
+COPY data_processing/ data_processing/
+COPY flagging/ flagging/
+COPY sprinklr_payloads/ sprinklr_payloads/
+COPY prompts/ prompts/
+
+RUN python -c "from pathlib import Path; [str(path).encode('utf-8') for path in Path('/app').rglob('*')]" \
+    && python -m pipeline_management.weekly_batch --help
+
+ENTRYPOINT ["python", "-m", "pipeline_management.weekly_batch"]

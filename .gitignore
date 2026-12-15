@@ -19,7 +19,7 @@ venv/
 
 # Generated data
 output/
-media/
+media_output/
 
 # IDE / OS
 .vscode/
@@ -29,3 +29,14 @@ Thumbs.db
 
 # Logs
 *.log
+# Local-only data (누락 sub-pipeline)
+누락/
+
+# Excel temp lock files
+~$*
+/CHANGELOG.md
+/CLOUD_DEPLOYMENT_PLAN.md
+.claude/settings.json
+
+# 로컬 작업 문서
+docs/

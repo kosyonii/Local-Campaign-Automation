@@ -9,7 +9,21 @@ import subprocess
 import sys
 from typing import Callable, Literal
 
-from pipeline_run_paths import (
+from pipeline_management.pipeline_run_paths import (
+    BUZZ_VOLUME_MODULE,
+    BUZZ_VOLUME_PAYLOAD,
+    MEDIA_ROOT,
+    MISSING_MEDIA_ROOT,
+    MISSING_OUTPUT_ROOT,
+    MISSING_PACKAGE,
+    MISSING_PAYLOAD,
+    MISSING_PIPELINE_MODULES,
+    MISSING_REQUIRED_PATHS,
+    MISSING_ROOT,
+    MODULE_IMPORT_PATHS,
+    OUTPUT_ROOT,
+    PROJECT_ROOT,
+    pipeline_script_path,
     PipelineRunPaths,
     find_numbered_run_directories,
     prepare_pipeline_run_paths,
@@ -17,40 +31,13 @@ from pipeline_run_paths import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-OUTPUT_ROOT = PROJECT_ROOT / "output"
-MEDIA_ROOT = PROJECT_ROOT / "media"
-
 # Buzz Volume은 날짜별/차수별 실행 폴더와 분리된 공용 작업 폴더다.
 BUZZ_VOLUME_ROOT = OUTPUT_ROOT / "Buzz_Volume"
 BUZZ_VOLUME_COMPLETED_DIR = (
     BUZZ_VOLUME_ROOT / "completed"
 )
 
-# 누락건은 기존 운영 방식 그대로 프로젝트 루트의 `누락/` 서브 파이프라인을 사용한다.
-# Streamlit은 이 폴더로 직접 이동하는 대신 subprocess의 cwd를 MISSING_ROOT로 지정한다.
-MISSING_ROOT = PROJECT_ROOT / "누락"
-MISSING_RUN_PIPELINE = MISSING_ROOT / "run_pipeline.py"
-MISSING_PAYLOAD = PROJECT_ROOT / "payload" / "payload_6_1_누락건.json"
-MISSING_OUTPUT_ROOT = MISSING_ROOT / "output_누락"
-MISSING_MEDIA_ROOT = MISSING_ROOT / "media_누락"
-
-MISSING_PIPELINE_MODULES = (
-    "sprinklr_export_excel.py",
-    "raw_to_processed.py",
-    "media_extractor.py",
-    "llm_analysis_pipeline.py",
-)
-
-MISSING_REQUIRED_PATHS = (
-    MISSING_RUN_PIPELINE,
-    *(MISSING_ROOT / module_name for module_name in MISSING_PIPELINE_MODULES),
-    MISSING_PAYLOAD,
-)
-
 SPRINKLR_MODULE = "sprinklr_export_excel.py"
-BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
-BUZZ_VOLUME_PAYLOAD = PROJECT_ROOT / "payload" / "buzz_volume_base_payload.json"
 BUZZ_VOLUME_DAILY_START_DATE = date(2026, 7, 1)
 
 FOLLOW_UP_MODULES = (
@@ -420,9 +407,7 @@ def run_module(
     log_callback을 이용해 실시간 로그 영역에 표시할 수 있다.
     """
 
-    module_path = (
-        PROJECT_ROOT / module_name
-    )
+    module_path = pipeline_script_path(PROJECT_ROOT, module_name)
 
     if not module_path.exists():
         raise FileNotFoundError(
@@ -485,9 +470,10 @@ def run_module(
         log_callback=log_callback,
     )
 
+    module = MODULE_IMPORT_PATHS.get(module_name)
     command = [
         sys.executable,
-        str(module_path),
+        *(["-m", module] if module else [str(module_path)]),
         *(module_arguments or []),
     ]
 
@@ -1346,7 +1332,7 @@ def validate_buzz_volume_input(
         )
     )
 
-    module_path = PROJECT_ROOT / BUZZ_VOLUME_MODULE
+    module_path = pipeline_script_path(PROJECT_ROOT, BUZZ_VOLUME_MODULE)
     checks.append(
         ModuleDependencyCheck(
             name="buzz_volume_adaptor.py",
@@ -1507,7 +1493,6 @@ def run_buzz_volume(
             "의도적인 재실행이면 overwrite_existing_result=True를 사용하세요."
         )
 
-    module_path = PROJECT_ROOT / BUZZ_VOLUME_MODULE
 
     _emit_log(
         log_callback=log_callback,
@@ -1559,7 +1544,8 @@ def run_buzz_volume(
     process = subprocess.Popen(
         [
             sys.executable,
-            str(module_path),
+            "-m",
+            MODULE_IMPORT_PATHS[BUZZ_VOLUME_MODULE],
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -1725,7 +1711,7 @@ def normalize_missing_query(
 
 
 def read_missing_payload_query() -> str:
-    """현재 payload_6_1_누락건.json에 저장된 QUERY 값을 읽는다."""
+    """현재 payload_6_1_missing_cases.json에 저장된 QUERY 값을 읽는다."""
 
     payload = _load_missing_payload()
     query_filter = _find_missing_query_filter(
@@ -1839,7 +1825,7 @@ def validate_missing_cases_environment() -> tuple[
     ModuleDependencyCheck,
     ...,
 ]:
-    """기존 `누락/` 파이프라인을 UI에서 실행하기 위한 필수 파일을 검증한다."""
+    """`missing_cases/` 파이프라인을 UI에서 실행하기 위한 필수 파일을 검증한다."""
 
     checks: list[ModuleDependencyCheck] = []
 
@@ -1913,12 +1899,12 @@ def run_missing_cases_pipeline(
     기존 수동 누락건 운영을 그대로 Web UI에서 실행한다.
 
     기존 수동 절차:
-        1. payload_6_1_누락건.json의 QUERY values 수정
-        2. cd 누락
-        3. python run_pipeline.py
+        1. payload_6_1_missing_cases.json의 QUERY values 수정
+        2. 프로젝트 루트로 이동
+        3. python -m missing_cases.run_pipeline
         4. 시작/종료 datetime 입력
 
-    이 함수는 위 네 단계를 자동화하되 `누락/` 내부의 기존
+    이 함수는 위 네 단계를 자동화하되 `missing_cases/` 내부의 기존
     run_pipeline.py와 1~4 처리 모듈 자체는 수정하지 않는다.
     """
 
@@ -1979,7 +1965,7 @@ def run_missing_cases_pipeline(
         log_callback=log_callback,
     )
     _emit_log(
-        "기존 운영과 동일하게 `누락/` 폴더의 run_pipeline.py를 실행합니다.",
+        "기존 운영과 동일하게 `missing_cases/` 패키지의 run_pipeline.py를 실행합니다.",
         log_callback=log_callback,
     )
     _emit_log(
@@ -2020,14 +2006,15 @@ def run_missing_cases_pipeline(
     process = subprocess.Popen(
         [
             sys.executable,
-            str(MISSING_RUN_PIPELINE),
+            "-m",
+            f"{MISSING_PACKAGE}.run_pipeline",
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
-        cwd=MISSING_ROOT,
+        cwd=PROJECT_ROOT,
         env=environment,
     )
 

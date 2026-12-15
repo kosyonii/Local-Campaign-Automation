@@ -1,24 +1,290 @@
 # Local Campaign Analysis Automation Pipeline
 
+## 설치 및 실행 가이드 (Windows, PowerShell / VS Code)
+
+로컬 PC에서 이 파이프라인을 처음 세팅하고 실행하는 순서입니다.
+세부 설정과 운영 방법은 아래 프로젝트 문서의 각 장을 참고합니다.
+
+예상 소요: 최초 세팅 30~60분 (계정/권한 발급 대기 시간 제외)
+
+---
+
+### 0. 시작 전에 받아 둘 것
+
+아래는 담당자에게 요청해서 받아야 합니다. 직접 만들 수 없습니다.
+
+| 항목 | 용도 | 받는 곳 |
+|---|---|---|
+| GitHub 레포 접근 권한 | 코드 다운로드 | 레포 담당자 |
+| Sprinklr API Key, Access Token | 1단계 데이터 추출 | 레포 담당자 |
+| Gemini Developer API 키 | 4단계 Gemini 분석 | 레포 담당자 |
+| (선택) Instagram `cookies.txt` | IG 미디어 다운로드 성공률 향상 | 2-6단계 참고 |
+
+---
+
+### 1. 프로그램 설치
+
+| 프로그램 | 필요 버전 | 설치 확인 명령 |
+|---|---|---|
+| Git | 최신 | `git --version` |
+| Python | **3.14 이상** (`pyproject.toml` 기준) | `python --version` |
+| Microsoft Edge | 최신 (Windows 기본 포함, Facebook 댓글 수집에 사용) | 시작 메뉴에서 확인 |
+| VS Code | 선택 | |
+| uv | 선택, 권장 (패키지 설치가 빠르고 버전이 고정됨) | `uv --version` |
+
+설치 후 PowerShell을 **새로 열어서** 위 명령으로 확인합니다.
+
+---
+
+### 2. 최초 1회 세팅
+
+#### 2-1. 코드 받기
+
+본인 상황에 맞는 방법 하나만 진행합니다. 어느 쪽이든 검증이 끝난 버전만 올라가는 `main` 브랜치를 사용합니다.
+
+**방법 A. 처음 받는 경우**
+
+```powershell
+cd "$HOME\Desktop"    # 레포를 둘 폴더로 이동 (원하는 폴더면 어디든 됨)
+git clone https://github.com/kosyonii/Local-Campaign-Automation.git
+cd Local-Campaign-Automation
+```
+
+**방법 B. 기존 레포(`dkyng11-25/Local-Campaign-Automation`)를 이미 받아 둔 경우**
+
+새로 받을 필요 없이 기존 폴더에서 아래만 실행합니다. `.env`, `.venv`, 브라우저 로그인 세션, `.instagram_cookies.txt`는 git에 올라가지 않는 파일이라 그대로 쓰고, 2-3~2-6단계는 다시 하지 않아도 됩니다.
+
+```powershell
+cd "기존_레포_폴더_경로"
+git status                  # 직접 수정한 파일이 있는지 확인 (아래 주의 참고)
+git remote add seoyeon https://github.com/kosyonii/Local-Campaign-Automation.git
+git fetch seoyeon
+git checkout -b seoyeon-main seoyeon/main
+```
+
+이후 업데이트는 이 브랜치(`seoyeon-main`)에서 `git pull`만 하면 됩니다.
+
+> **주의:** `git status`에 수정된 파일이 보이면(특히 `sprinklr_payloads\*.json`) `git checkout`이 막힐 수 있습니다. 직접 수정한 내용이 필요 없다면 `git stash`로 잠시 치워 두고, 필요한 수정이었다면 담당자에게 먼저 문의하세요.
+> 기존 레포의 `main` 브랜치는 그대로 두므로 언제든 `git checkout main`으로 돌아갈 수 있습니다.
+
+#### 2-2. 가상환경 만들고 패키지 설치
+
+**방법 A. uv 사용 (권장)**
+
+```powershell
+uv sync
+```
+
+`uv.lock` 기준으로 `.venv`가 만들어지고 필요한 패키지가 모두 설치됩니다.
+
+**방법 B. pip 사용**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+> `requirements.txt`에 필요한 패키지가 모두 들어 있어서 이 한 줄이면 됩니다.
+> `Activate.ps1` 실행이 막히면 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 한 번 실행합니다.
+
+VS Code를 쓰는 경우: 폴더를 연 뒤 `Ctrl+Shift+P` → `Python: Select Interpreter` → `.venv`를 선택합니다. 터미널은 VS Code의 PowerShell을 그대로 쓰면 됩니다.
+
+#### 2-3. `.env` 파일 만들기
+
+프로젝트 루트(`run_pipeline.py`와 같은 폴더)에 `.env` 파일을 만들고 받은 값을 넣습니다.
+
+```env
+SPRINKLR_API_KEY=여기에_키
+SPRINKLR_ACCESS_TOKEN=여기에_토큰
+```
+
+선택 설정(기본값이 있어서 보통은 필요 없음): `GEMINI_MODEL`, `GEMINI_MAX_WORKERS`(기본 3).
+
+`.env`는 `.gitignore`에 들어 있어서 git에 올라가지 않습니다.
+
+#### 2-4. Gemini API 키 설정
+
+`.env.example`을 참고해 프로젝트 루트 `.env`에 `GEMINI_API_KEY`를 설정합니다. Google AI Studio의 Gemini Developer API 키를 사용합니다.
+
+#### 2-5. 소셜 채널 로그인 (최초 1회)
+
+Facebook 댓글 수집은 이 PC 전용 Edge 프로필(`.fb_browser_profile`)에 로그인한 세션을 씁니다. 이 폴더는 PC마다 따로 만들어지며 git으로 공유되지 않습니다. X 댓글 링크는 로컬과 Cloud Run 모두 Sprinklr API로 조회하므로 Edge 로그인이 필요 없습니다.
+
+1. 파이프라인 실행 중 로그인이 필요하면 Edge 창이 **자동으로 열립니다.**
+2. 열린 창에서 해당 계정으로 로그인합니다.
+3. 로그인을 마치면 **그 Edge 창을 직접 닫습니다.** 이후 실행부터는 세션을 재사용합니다.
+4. 세션이 만료되면 같은 창이 다시 열립니다. 제한 시간은 10분입니다.
+
+사용할 계정은 담당자에게 확인합니다. TikTok 댓글은 Sprinklr Listening API에서 영상 ID로 조회합니다. 위젯의 `COMMENTS_COUNT`가 0인 영상도 조회하며, 영상 작성자 본인의 댓글은 제외합니다.
+
+#### 2-6. (선택) Instagram cookies.txt
+
+IG 미디어 다운로드는 `.instagram_cookies.txt` 파일이 있으면 로그인 쿠키를 사용합니다. 파일이 없으면 쿠키 없이 시도하므로 일부 게시물이 실패할 수 있습니다.
+
+1. Edge/Chrome에 Instagram 로그인
+2. 쿠키를 Netscape 형식 `cookies.txt`로 내보내는 확장 프로그램으로 내보내기
+3. 프로젝트 루트에 `.instagram_cookies.txt`라는 이름으로 저장 (git에 올라가지 않음)
+
+---
+
+### 3. 설치 확인 (처음 한 번)
+
+프로젝트 루트에서 실행해서 오류가 없는지 봅니다.
+
+```powershell
+uv run python -c "import pandas, openpyxl, requests, playwright, yt_dlp, gallery_dl, streamlit, google.genai; print('OK')"
+```
+
+`OK`가 출력되면 설치가 끝난 것입니다. pip 방식이면 `.venv`를 활성화한 상태에서 `uv run`을 빼고 `python -c "..."`로 실행합니다.
+
+---
+
+### 4. 파이프라인 실행 (Streamlit 웹 화면)
+
+현재 코드에서 `run_pipeline.py`는 단독 실행 파일이 아니라 Streamlit 화면이 불러 쓰는 모듈입니다. `python run_pipeline.py`로는 아무것도 실행되지 않으므로, 아래 방법으로 실행합니다.
+
+#### 4-1. 화면 띄우기
+
+```powershell
+uv run streamlit run streamlit_app.py
+```
+
+pip 방식: `python -m streamlit run streamlit_app.py`
+
+브라우저가 `http://localhost:8501`로 열립니다. `start_streamlit_server.bat`은 쓰지 않습니다. 이 파일은 다른 PC의 고정 경로를 가리킵니다.
+화면을 띄운 PowerShell 창은 실행이 끝날 때까지 닫지 않습니다.
+
+#### 4-2. 전체 실행 (1~4단계)
+
+`Full Pipeline` 탭에서 조회 시작/종료 시각을 입력하고 실행 버튼을 누릅니다.
+
+```text
+조회 시작 시각: 2026-09-21 00:00:00
+조회 종료 시각: 2026-09-27 23:59:59
+```
+
+> **종료 시각의 초는 반드시 `59`로 입력합니다.** `00`이면 해당 분의 데이터가 누락될 수 있습니다.
+
+실행 로그에 표시되는 `Output 폴더` / `Media 폴더`(예: `output\260927`, `media_output\260927`)를 메모해 둡니다. 같은 날짜로 여러 번 실행하면 `_1차`, `_2차` 폴더가 만들어집니다.
+
+단계별 역할:
+
+| 단계 | 파일 | 하는 일 |
+|---|---|---|
+| 1 | `sprinklr_export_excel.py` | Sprinklr에서 Raw 데이터 추출 |
+| 2a | `raw_to_processed.py` | Raw Excel 정제 |
+| 2b | `consumer_reaction_url.py` | 게시물별 소비자 댓글·답글 링크를 정제본의 URL 컬럼에 추가 |
+| 3 | `media_extractor.py` | 게시물 이미지·영상 다운로드 |
+| 4 | `llm_analysis_pipeline.py` | Gemini 분석 |
+
+2b와 3단계는 동시에 실행됩니다.
+
+다른 탭: `Missing Cases`(누락건 보완), `Individual Module`(단계별 재실행), `Buzz Volume`(별도 실행). 사용법은 이 문서 3.2~3.4절을 참고합니다.
+
+---
+
+### 5. 중간에 끊겼을 때 (이어서 실행)
+
+1~4단계에는 체크포인트가 있어서, **끊겼던 실행 폴더에 같은 단계를 다시 실행하면 이어서 처리합니다.**
+
+> `Full Pipeline`을 다시 실행하면 **새 차수 폴더**가 만들어져서 처음부터 시작합니다. 이어가려면 `Individual Module` 탭을 사용합니다.
+
+#### 5-1. Streamlit에서 이어서 실행
+
+1. `Individual Module` 탭을 엽니다.
+2. `Module`에서 끊긴 단계를 고릅니다.
+3. `Work Date`에 작업 날짜(조회 종료일, 예: 2026-09-27)를 고릅니다.
+4. `Existing Run`에서 끊겼던 실행(`output\260927` 등)을 고릅니다.
+5. 실행합니다.
+
+#### 5-2. PowerShell에서 직접 이어서 실행 (화면이 안 뜰 때)
+
+끊긴 단계 하나만 실행합니다. 예: `output\260927`, `media_output\260927`
+
+```powershell
+# 1단계 (조회 시작/종료 시각을 끊기기 전과 똑같이 입력)
+uv run python -m data_collection.sprinklr_export_excel --output-dir "output\260927"
+
+# 2a단계 (작업 날짜 260927 입력)
+uv run python -m data_processing.raw_to_processed --output-dir "output\260927"
+
+# 2b단계 (작업 날짜 260927 입력)
+uv run python -m data_collection.consumer_reaction_url --output-dir "output\260927"
+
+# 3단계 (작업 날짜 260927 입력)
+uv run python -m data_collection.media_extractor --output-dir "output\260927" --media-dir "media_output\260927"
+
+# 4단계 (작업 날짜 260927 입력)
+uv run python -m data_processing.llm_analysis_pipeline --output-dir "output\260927"
+```
+
+- 1단계는 **끊기기 전과 같은 시각**을 입력해야 이어집니다(다르면 처음부터 시작).
+- 체크포인트는 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 정상 완료되면 자동 삭제되므로 직접 지우지 않습니다.
+- 4단계는 성공한 Gemini 호출은 다시 하지 않고 실패한 행만 재시도합니다.
+- 2b·3·4단계는 입력 파일의 내용이 바뀌었으면 옛 체크포인트를 자동으로 무시합니다. 수정 시각만 달라진 경우는 같은 입력으로 봅니다.
+- 2a단계는 로컬에서 입력 변경을 확인하지 않습니다. 1단계를 다시 만든 뒤에는 `output` 실행 폴더의 `.…_v01_formatted.checkpoint.xlsx`, `.…_v01_formatted.checkpoint.json`을 지우고 실행합니다.
+- 이미 완성된 결과를 일부러 다시 만들 때만 `--overwrite`(1~3단계), `--overwrite-results`(4단계)를 붙입니다.
+
+---
+
+### 6. 업데이트 받기 (코드가 바뀌었을 때)
+
+실행 중인 작업이 없을 때 진행합니다.
+
+```powershell
+git pull
+uv sync
+```
+
+(2-1 방법 B로 받았다면 `seoyeon-main` 브랜치에 있는 상태에서 실행합니다. `git branch`로 확인할 수 있습니다.)
+
+pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을 때만 `python -m pip install -r requirements.txt`를 다시 실행합니다.
+
+`git pull`이 "local changes would be overwritten"으로 막히면, 직접 수정한 파일이 있다는 뜻입니다. 특히 `sprinklr_payloads\*.json`은 git이 추적하므로 임의로 수정하지 않습니다. 수정했다면 담당자에게 문의하세요.
+
+---
+
+### 7. 자주 나는 문제
+
+| 증상 | 확인 |
+|---|---|
+| `python`이 인식되지 않음 | Python 설치 시 "Add to PATH" 체크 여부, PowerShell 재시작 |
+| `requires-python >=3.14` 오류 | `python --version`이 3.14 이상인지 확인 |
+| `.ps1` 실행 정책 오류 | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| Sprinklr 401/403 | `.env`의 키와 토큰 값, 만료 여부를 담당자에게 확인 |
+| Gemini 401/403 | `GEMINI_API_KEY` 값과 해당 키의 API 사용 권한을 확인 |
+| Facebook 댓글 수집이 계속 실패 | 열린 Edge에서 로그인 후 창을 닫았는지 확인. 같은 프로필의 Edge가 이미 열려 있으면 먼저 닫기 |
+| IG 미디어 다운로드 실패가 많음 | `.instagram_cookies.txt` 유효 여부 확인 |
+| 메모리 부족으로 프로세스가 종료됨 | Edge, VS Code 등을 정리하고 5장의 방법으로 이어서 실행 |
+
+---
+
+### 8. 보안 수칙
+
+공유하거나 커밋하지 않습니다: `.env`, Sprinklr Key/Token, 서비스 계정 JSON, `.instagram_cookies.txt`, 브라우저 프로필 폴더, 고객 데이터가 담긴 Excel(`output\`)과 미디어(`media_output\`).
+위 항목들은 `.gitignore`에 들어 있지만, 새 파일을 만들 때는 `git status`로 한 번 더 확인합니다.
+
 ## 1. 프로젝트 개요
 
 본 프로젝트는 Sprinklr에서 Local Campaign 데이터를 추출하고, 데이터를 정제한 뒤 게시물의 이미지·영상 미디어를 확보하여 LLM 분석 결과까지 생성하는 자동화 파이프라인입니다.
 
-`run_pipeline.py`는 다음 4개 모듈을 순서대로 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
+`run_pipeline.py`는 다음 5개 모듈을 실행합니다. 2b와 3단계는 동시에 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
 
 ```text
 run_pipeline.py
     │
     ├─ [1] sprinklr_export_excel.py
-    ├─ [2] raw_to_processed.py
-    ├─ [3] media_extractor.py
+    ├─ [2a] raw_to_processed.py
+    ├─ [2b] consumer_reaction_url.py   # 3단계와 동시 실행
+    ├─ [3] media_extractor.py
     └─ [4] llm_analysis_pipeline.py
 ```
 
 각 단계의 주요 역할은 다음과 같습니다.
 
 1. Sprinklr API에서 Local Campaign Raw 데이터 추출
-2. Raw Excel을 분석 가능한 형태로 전처리
+2. Raw Excel을 분석 가능한 형태로 전처리(2a)하고 소비자 댓글·답글 링크를 추가(2b)
 3. 게시물별 이미지 및 영상 파일 추출
 4. 프롬프트와 미디어를 LLM에 전달하여 분석 결과 생성
 
@@ -44,7 +310,7 @@ run_pipeline.py
 
 2. **개별 모듈을 다시 실행할 때는 `run_pipeline.py` 로그에 표시된 정확한 Output/Media 폴더를 사용합니다.**
    - 예: `output\260805_2차`
-   - 예: `media\260805_2차`
+   - 예: `media_output\260805_2차`
 
 3. **Buzz Volume 입력 파일은 날짜별 실행 폴더가 아니라 공용 폴더에 넣습니다.**
    - 입력: `output\Buzz_Volume`
@@ -52,7 +318,7 @@ run_pipeline.py
 
 4. **중간에 끊긴 단계는 같은 명령으로 다시 실행하면 이어서 처리합니다.**
    - 1, 2a, 2b, 3, 4단계에 체크포인트가 있으며, 정상 완료되면 자동으로 삭제됩니다.
-   - 저장 위치는 각 단계 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 입력 파일이 바뀌면 옛 체크포인트는 무시하고 처음부터 시작합니다.
+   - 저장 위치는 각 단계 결과 파일 옆의 숨김 파일(`.xxx.checkpoint.json` 등)입니다. 입력이 바뀌었을 때의 처리는 단계마다 다르며 위 "중간에 끊겼을 때" 장을 따릅니다.
    - 저장 단위: 1단계는 위젯 하나가 끝날 때마다, 2a/2b는 3분마다, 3단계는 단계 종료 시점과 다운로드 중 3분마다(TikTok·gallery-dl 단계는 단계 종료 시점만), 4단계는 성공한 Gemini 결과를 3분마다 저장합니다. 4단계는 성공한 행을 다시 호출하지 않고 실패한 행만 재시도합니다.
 
 ## 2. 전체 Workflow
@@ -66,7 +332,7 @@ run_pipeline.py
 run_pipeline.py
         │
         ├─ 종료 시각에서 YYMMDD 자동 생성
-        ├─ 실행 차수별 output/media 폴더 확정
+        ├─ 실행 차수별 output/media_output 폴더 확정
         └─ output/Buzz_Volume 및 completed 폴더 생성·확인
         │
         ▼
@@ -79,14 +345,20 @@ run_pipeline.py
         └─ Raw Excel 생성
         │
         ▼
-[2] raw_to_processed.py
-        │
-        ├─ 필요한 컬럼 선택 및 정리
+[2a] raw_to_processed.py
+        │
+        ├─ 필요한 컬럼 선택 및 정리
         ├─ 데이터 형식 표준화
         ├─ 분석 대상 행 생성
-        └─ Processed Excel 생성
-        │
-        ▼
+        └─ Processed Excel 생성
+        │
+        ▼
+[2b] consumer_reaction_url.py — 3단계와 동시 실행
+        │
+        ├─ 게시물별 소비자 댓글·답글 링크 조회
+        └─ Processed Excel의 URL 컬럼 갱신
+        │
+        ▼
 [3] media_extractor.py
         │
         ├─ 플랫폼별 미디어 추출 전략 적용
@@ -128,7 +400,7 @@ Buzz Volume 모듈은 1~4단계가 완료된 직후 자동 실행되지 않습�
 
 ### 3.1 전체 파이프라인 실행 — 기본 권장 방식
 
-> **주의:** 현재 `run_pipeline.py`는 단독 실행 파일이 아니라 Streamlit 화면이 불러 쓰는 모듈입니다. `python run_pipeline.py`로는 아무것도 실행되지 않습니다. 아래 Streamlit 화면으로 실행합니다. (`누락` 폴더 안의 `run_pipeline.py`는 별도로 단독 실행됩니다. 3.3 및 누락건 절 참고)
+> **주의:** 현재 `run_pipeline.py`는 단독 실행 파일이 아니라 Streamlit 화면이 불러 쓰는 모듈입니다. `python run_pipeline.py`로는 아무것도 실행되지 않습니다. 아래 Streamlit 화면으로 실행합니다. (누락건은 3.4절의 패키지 실행 명령을 사용합니다.)
 
 프로젝트 루트에서 다음 명령어로 Streamlit 화면을 띄웁니다.
 
@@ -170,15 +442,15 @@ python -m streamlit run streamlit_app.py
 ```text
 첫 실행:
 output\260805
-media\260805
+media_output\260805
 
 같은 날짜의 두 번째 실행을 시작한 이후:
 output\260805_1차
-media\260805_1차
+media_output\260805_1차
 
 새 실행:
 output\260805_2차
-media\260805_2차
+media_output\260805_2차
 ```
 
 실제 생성된 경로는 실행 로그의 다음 항목을 기준으로 확인합니다.
@@ -198,14 +470,14 @@ Media 폴더
 #### 1단계 단독 실행
 
 ```powershell
-python sprinklr_export_excel.py `
+python -m data_collection.sprinklr_export_excel `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python sprinklr_export_excel.py `
+uv run python -m data_collection.sprinklr_export_excel `
   --output-dir "output\260805_2차"
 ```
 
@@ -214,15 +486,33 @@ uv run python sprinklr_export_excel.py `
 #### 2단계 단독 실행
 
 ```powershell
-python raw_to_processed.py `
+python -m data_processing.raw_to_processed `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python raw_to_processed.py `
+uv run python -m data_processing.raw_to_processed `
   --output-dir "output\260805_2차"
+```
+
+실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
+
+#### 2b단계(소비자 반응 링크) 단독 실행
+
+2단계 결과인 Processed Excel의 URL 컬럼을 직접 갱신합니다.
+
+```powershell
+python -m data_collection.consumer_reaction_url `
+  --output-dir "output\260805_2차"
+```
+
+`uv` 환경:
+
+```powershell
+uv run python -m data_collection.consumer_reaction_url `
+  --output-dir "output\260805_2차"
 ```
 
 실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
@@ -230,17 +520,17 @@ uv run python raw_to_processed.py `
 #### 3단계 단독 실행
 
 ```powershell
-python media_extractor.py `
+python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python media_extractor.py `
+uv run python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 실행 후 작업 날짜를 `YYMMDD` 형식으로 입력합니다.
@@ -248,14 +538,14 @@ uv run python media_extractor.py `
 #### 4단계 단독 실행
 
 ```powershell
-python llm_analysis_pipeline.py `
+python -m data_processing.llm_analysis_pipeline `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python llm_analysis_pipeline.py `
+uv run python -m data_processing.llm_analysis_pipeline `
   --output-dir "output\260805_2차"
 ```
 
@@ -276,19 +566,19 @@ uv run python llm_analysis_pipeline.py `
 예시:
 
 ```powershell
-python media_extractor.py `
+python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차" `
+  --media-dir "media_output\260805_2차" `
   --overwrite
 ```
 
 실행 옵션은 각 모듈의 도움말에서 확인할 수 있습니다.
 
 ```powershell
-python sprinklr_export_excel.py --help
-python raw_to_processed.py --help
-python media_extractor.py --help
-python llm_analysis_pipeline.py --help
+python -m data_collection.sprinklr_export_excel --help
+python -m data_processing.raw_to_processed --help
+python -m data_collection.media_extractor --help
+python -m data_processing.llm_analysis_pipeline --help
 ```
 
 개별 실행 시에도 반드시 앞 단계의 출력 파일이 정상인지 확인한 후 다음 단계를 실행합니다. 실패한 실행을 재개할 때는 새로운 차수 폴더를 만들지 않고, 실패했던 정확한 Output/Media 폴더를 재사용합니다.
@@ -312,13 +602,13 @@ output\Buzz_Volume\\
 그다음 프로젝트 루트에서 실행합니다.
 
 ```powershell
-python buzz_volume_adaptor.py
+python -m buzz_volume.buzz_volume_adaptor
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python buzz_volume_adaptor.py
+uv run python -m buzz_volume.buzz_volume_adaptor
 ```
 
 실행 시 다음 값을 입력합니다.
@@ -346,7 +636,7 @@ output\Buzz_Volume\completed\\
 
 ### 3.4 누락건 별도 처리
 
-기존 1~4단계 파이프라인 실행 이후 누락된 캠페인 건을 별도로 처리해야 하는 경우, 프로젝트 루트의 `누락` 폴더에 구성된 별도 파이프라인을 실행합니다.
+기존 1~4단계 파이프라인 실행 이후 누락된 캠페인 건을 별도로 처리해야 하는 경우, `missing_cases` 패키지의 별도 파이프라인을 실행합니다.
 
 누락건은 다음 순서로 처리합니다.
 
@@ -363,7 +653,7 @@ Query_A OR Query_B OR Query_C
 연결한 Query를 프로젝트 루트의 다음 payload 파일에 반영합니다.
 
 ```text
-payload\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_missing_cases.json
 ```
 
 해당 JSON 파일의 `filters` 내부에서 누락건 조회에 사용하는 Query 필터의 `values` 값을 위에서 연결한 Query로 업데이트합니다.
@@ -375,46 +665,23 @@ payload\payload_6_1_누락건.json
     ↓
 Query들을 OR로 연결
     ↓
-payload\payload_6_1_누락건.json
+sprinklr_payloads\payload_6_1_missing_cases.json
     ↓
 filters의 values 값을 연결된 Query로 업데이트
 ```
 
-누락건 실행 전에는 반드시 `payload_6_1_누락건.json`에 이번 실행 대상 Query가 정확히 반영되었는지 확인합니다.
+누락건 실행 전에는 반드시 `payload_6_1_missing_cases.json`에 이번 실행 대상 Query가 정확히 반영되었는지 확인합니다.
 
-#### Step 2. 터미널에서 누락 폴더로 이동
-
-PowerShell의 현재 위치가 프로젝트 루트인 상태에서 다음 명령어를 실행합니다.
+#### Step 2. 프로젝트 루트에서 누락 파이프라인 실행
 
 ```powershell
-cd "누락"
+python -m missing_cases.run_pipeline
 ```
 
-이동 후 현재 위치를 확인합니다.
+`uv`를 사용하는 경우
 
 ```powershell
-pwd
-```
-
-현재 경로가 프로젝트 루트 하위의 `누락` 폴더인지 확인합니다.
-
-```text
-Local_Campaign_Automation
-└─ 누락
-```
-
-#### Step 3. 누락 파이프라인 실행
-
-터미널에서 `누락` 폴더로 이동한 것이 확인되면 해당 폴더 안의 `run_pipeline.py`를 실행합니다.
-
-```powershell
-python run_pipeline.py
-```
-
-`uv`를 사용하는 경우:
-
-```powershell
-uv run python run_pipeline.py
+uv run python -m missing_cases.run_pipeline
 ```
 
 누락건 처리 순서를 요약하면 다음과 같습니다.
@@ -424,15 +691,39 @@ uv run python run_pipeline.py
         ↓
 [2] 대상 Query들을 OR로 연결
         ↓
-[3] payload\payload_6_1_누락건.json
+[3] sprinklr_payloads\payload_6_1_missing_cases.json
     filters의 values 업데이트
         ↓
-[4] 프로젝트 루트에서 cd "누락"
-        ↓
-[5] 누락 폴더에서 run_pipeline.py 실행
+[4] 프로젝트 루트에서 python -m missing_cases.run_pipeline 실행
 ```
 
-누락건 파이프라인은 일반 실행용 `run_pipeline.py`가 아니라 `누락` 폴더 내부의 `run_pipeline.py`를 실행해야 합니다.
+### 3.5 클라우드 주간 배치
+
+로컬 수동 실행은 Streamlit을 사용합니다. 클라우드에서는 `Dockerfile.cloud`를 빌드해 `python -m pipeline_management.weekly_batch`를 실행합니다. 이미지에는 배치 의존성을 설치하고 Streamlit은 제외합니다.
+
+- 기본 조회 기간은 한국시간 기준 지난주 월요일 00:00:00부터 일요일 23:59:59까지입니다. 수동 실행에서 `--start`와 `--end`를 함께 지정할 수 있습니다.
+- 버킷 경로는 한국시간 기준 `weekly/<시작일T시분초>--<종료일T시분초>/`입니다. 예를 들어 `weekly/2026-12-07T000000--2026-12-13T235959/`에 같은 조회 기간의 차수를 순서대로 저장합니다. 기존 조회 규칙에 따라 시작 초는 `00`, 종료 초는 `59`로 정규화합니다. 정규화한 시작·종료 시각 중 하나라도 다르면 별도 경로에서 1차부터 시작합니다.
+- 예약은 Cloud Scheduler 두 개(`Asia/Seoul`)로 설정합니다. 월요일 01:00(`0 1 * * 1`)에 `--collect-only`로 수집해 GCS에 저장하고, 10:00(`0 10 * * 1`)에 `--deliver`로 마지막 성공 차수를 Slack DM으로 발송합니다. 성공한 차수가 없으면 그 사실을 알립니다. 옵션 없이 실행하면 수집 후 바로 발송합니다. `SLACK_RECIPIENT_ID`에 멤버 ID를 쉼표로 여러 개 넣으면 각자 DM으로 받습니다. `gcloud`로 설정할 때는 쉼표가 변수 구분자이므로 `--update-env-vars "^;^SLACK_RECIPIENT_ID=U111,U222"`처럼 구분자를 바꿉니다.
+- `.env.example`의 환경변수를 Cloud Run Job에 설정합니다. `run_status`의 실행 상태 시트에 단계별 상태, 시도 횟수, 결과 건수, 시작·종료·소요 시간과 확인 사항을 기록합니다. 실패한 시도가 있으면 `재시도 기록` 표에 시도, 단계, 시작 시각, 실패 유형과 사유를 남깁니다. Cloud Run 자체의 실행 실패는 별도 모니터링에서 확인합니다.
+- 실행이 중간에 죽으면 Cloud Run이 다시 시작하고, 같은 차수에서 끝난 단계를 건너뛴 뒤 남은 단계를 중간 저장 지점부터 이어서 실행합니다. 재시도 횟수와 시도당 제한 시간은 `config.yaml`의 `cloud.max_retries`(2회, 총 3번)와 `cloud.task_timeout_seconds`(7200초)입니다. 중간 시도의 실패는 로그와 시도 이력만 남기고, 마지막 시도까지 실패하면 상태 Excel을 저장하고 발송합니다(`--collect-only`는 저장만 합니다). 10:00에 성공한 차수가 없으면 "수집 결과 없음" 알림에 가장 최근 차수의 `run_status`를 첨부합니다.
+- 차수 폴더의 구조는 다음과 같습니다. 같은 파일은 한 번만 저장하며, 다음 단계는 앞 단계 폴더에서 가져옵니다.
+
+  ```text
+  weekly/<조회 기간>/runs/01/
+  ├─ status.json       단계별 완료 기록, 시도 이력
+  ├─ 1_sprinklr/       각 단계의 결과와 중간 저장(checkpoint.tar)
+  ├─ 2_raw/
+  ├─ 3_reaction/
+  ├─ 4_media/          내려받은 미디어 포함
+  ├─ 5_llm/
+  ├─ report/           최종 Excel, run_status Excel
+  └─ delivery-*.json   Slack 발송 기록
+  ```
+
+- Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
+- 성공하지 못한 차수를 손으로 이어서 실행할 때는 `--resume-run <차수>`를 사용합니다. 남은 단계를 끝까지 실행하고 발송하며, `--collect-only`를 함께 주면 저장만 합니다. 반드시 Cloud Run Job에서 실행합니다(`gcloud run jobs execute slcc-local-campaign-weekly --project slcc-buzz-agent-dev --region us-central1 --args="--resume-run,<차수>"`). 내 PC에서 실행하면 저장된 미디어 경로가 맞지 않아 미디어가 있는 게시물의 LLM 분석이 빠진 결과가 성공으로 처리될 수 있습니다. 이미 성공한 차수에는 쓸 수 없으며, 다시 돌리려면 새 차수로 처음부터 실행합니다. 기존 기간을 지정할 때는 `--start "2026-12-07 00:00:00" --end "2026-12-13 23:59:59"`처럼 날짜와 시간 사이에 공백을 사용합니다.
+- `status.json`이 없는 이전 구조의 차수는 재개하거나 재발송할 수 없습니다. 새 코드는 그 주 발송이 끝난 뒤에 배포합니다.
+- 코드만 다시 배포할 때는 커밋한 뒤 Git Bash에서 `bash scripts/update_cloud_run.sh`를 실행합니다. 커밋된 코드로 이미지를 빌드해 Job의 이미지를 교체하고 `config.yaml`의 재시도 횟수와 제한 시간을 적용합니다. `--dry-run`으로 대상을 먼저 확인할 수 있습니다. GitHub에 push하거나 PR을 병합한 것만으로는 배포되지 않으므로 이 스크립트를 실행해야 합니다. 배포가 끝나면 직전 이미지로 되돌리는 명령이 출력됩니다.
 
 ## 4. 시스템 요구사항
 
@@ -453,8 +744,7 @@ macOS 및 Linux 환경에서의 실행은 별도 검증이 필요합니다.
 
 * Python
 * uv — 선택 사항
-* Google Cloud SDK
-* gcloud CLI
+* Google Cloud SDK(gcloud CLI) — 클라우드 배포와 Job 수동 실행에만 필요. 로컬 실행에는 불필요
 * gallery-dl — `requirements.txt`를 통해 설치
 * Git 또는 프로젝트 파일을 전달받을 수 있는 환경
 
@@ -467,13 +757,13 @@ gcloud --version
 gallery-dl --version
 ```
 
-#### 권장 Python 버전
+#### 필요한 Python 버전
 
 ```text
-Python 3.11 이상
+Python 3.14 이상
 ```
 
-`media_extractor.py`에서 `StrEnum`을 사용하므로 Python 3.11 이상이 필요합니다.
+`pyproject.toml`의 `requires-python`과 Cloud Run 이미지 기준입니다.
 
 ---
 
@@ -484,15 +774,20 @@ Python 3.11 이상
 ```text
 Local_Campaign_Automation
 │
-├─ pipeline_run_paths.py           # 날짜·실행 차수별 공통 경로 관리
-├─ run_pipeline.py                 # 1~4단계 전체 파이프라인 실행
-├─ sprinklr_export_excel.py
-├─ raw_to_processed.py
-├─ media_extractor.py
-├─ llm_analysis_pipeline.py
-├─ buzz_volume_adaptor.py          # 통합·정제 파일의 Buzz Volume 별도 적재
-│
-├─ payload/
+├─ pipeline_management/  # Pipeline service, run paths, checkpoints, rate limiter, weekly cloud batch
+├─ data_collection/      # Sprinklr, comments, reaction URLs, media
+├─ data_processing/      # Raw data processing, transformation, LLM analysis
+├─ buzz_volume/
+├─ bigquery_upload/
+├─ missing_cases/        # Missing-case modules and response samples
+├─ flagging/             # Sprinklr 원본 수기 검수 보조
+├─ tests/
+├─ scripts/              # Cloud Run Job 배포 스크립트
+├─ Dockerfile.cloud      # 클라우드 배치 이미지
+├─ logs/
+├─ streamlit_app.py
+├─ run_pipeline.py
+├─ sprinklr_payloads/
 │  └─ buzz_volume_base_payload.json
 |  └─ payload_{}.json              # 필요한 sprinklr dashboard widget에서 다운로드한 payload 
 │
@@ -500,8 +795,7 @@ Local_Campaign_Automation
 │  ├─ user_prompt.txt
 │  └─ response_schema.json
 │
-├─ config/
-│  └─ country_subsidiary_mapping.json
+├─ config.yaml
 │
 ├─ output/
 │  ├─ YYMMDD/                      # 해당 날짜의 첫 실행 폴더
@@ -522,7 +816,7 @@ Local_Campaign_Automation
 │        ├─ failed_results/
 │        └─ response_samples/
 │
-├─ media/
+├─ media_output/
 │  ├─ YYMMDD/
 │  │  ├─ Raw Data_원문/
 │  │  └─ Raw Data_전략법인/
@@ -543,7 +837,7 @@ Local_Campaign_Automation
 
 ```text
 output\260805_2차
-media\260805_2차
+media_output\260805_2차
 ```
 
 `output\Buzz_Volume`은 날짜별 실행 차수 폴더가 아닙니다. 1차·2차 등 여러 결과를 합치고 최종 정제한 파일을 사용자가 직접 넣는 공용 작업 폴더입니다.
@@ -635,83 +929,45 @@ openpyxl
 python-dotenv
 google-genai
 gallery-dl
+yt-dlp
+playwright
+pillow
+streamlit
+google-cloud-bigquery
+pyyaml
 ```
 
 Python 기본 라이브러리인 `pathlib`, `datetime`, `json`, `subprocess`, `sys`, `re`, `os` 등은 `requirements.txt`에 작성하지 않습니다.
 
-### 6.4 Google Cloud 인증
+### 6.4 Gemini API 키
 
-Google Cloud 인증은 다음 두 종류로 구분합니다.
+일반 실행과 누락건 LLM 분석은 `GEMINI_API_KEY`로 인증합니다. 배포 시에는 같은 이름으로 Secret Manager 값을 주입합니다. 버킷 접근에는 Cloud Run Job의 서비스 계정 권한을 사용합니다.
 
-#### 최초 계정 로그인 또는 계정 인증 만료 시
-
-```powershell
-gcloud auth login
-```
-
-현재 로그인된 계정 확인:
-
-```powershell
-gcloud auth list
-```
-
-현재 설정된 Google Cloud 프로젝트 확인:
-
-```powershell
-gcloud config get-value project
-```
-
-예상 출력:
-
-```text
-slcc-buzz-agent-dev
-```
-
-필요한 경우 프로젝트를 설정합니다.
-
-```powershell
-gcloud config set project slcc-buzz-agent-dev
-```
-
-#### PowerShell에서 `gcloud.ps1` 실행 오류가 발생하는 경우
-
-다음과 같은 오류가 발생할 수 있습니다.
-
-```text
-이 시스템에서 스크립트를 실행할 수 없으므로 gcloud.ps1 파일을 로드할 수 없습니다.
-```
-
-이 경우 `gcloud.cmd`를 직접 실행합니다.
-
-계정 로그인:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth login
-```
-
-매일 Application Default Credentials 갱신:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth application-default login
-```
-
-로그인 상태 확인:
-
-```powershell
-& "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth list
-```
-
-다음 오류가 발생하면 계정 로그인과 Application Default Credentials 인증을 모두 다시 수행합니다.
-
-```text
-Reauthentication failed
-cannot prompt during non-interactive execution
-DefaultCredentialsError
-```
+YouTube 댓글 수집은 로컬과 Cloud Run에서 모두 YouTube Data API v3를 사용합니다. 로컬은 프로젝트 루트 `.env`에 `YOUTUBE_DATA_API_KEY`를 설정하고, Cloud Run은 같은 환경 변수 이름으로 Secret Manager 값을 주입합니다. API가 반환한 최상위 댓글 최대 50개 중 영상 게시자와 채널 ID가 다른 첫 댓글의 링크를 저장합니다.
 
 ---
 
 ## 7. 환경변수 및 설정값
+
+공용 설정은 `config.yaml`에서 관리합니다. 국가·법인 매핑, 플래깅 규칙, 타이밍 CSV 설정도 같은 파일에 있습니다.
+
+```yaml
+gemini:
+  model: gemini-4-hydrogen
+
+sprinklr:
+  start_datetime: null
+  end_datetime: null
+
+cloud:
+  max_retries: 2
+  task_timeout_seconds: 7200
+```
+
+- 모델 선택 우선순위는 CLI의 `--model`, 환경변수 또는 `.env`의 `GEMINI_MODEL`, YAML의 `gemini.model` 순서입니다.
+- `cloud` 값은 주간 배치와 배포 스크립트가 함께 사용합니다. 바꾼 뒤에는 다시 배포해야 Job에 적용됩니다.
+- Sprinklr 기간은 한국시간 기준입니다. 두 값을 `null`로 두면 기존 방식으로 날짜를 입력합니다. 기간을 설정하면 Streamlit의 기본값이 되며, 직접 실행에서는 날짜 입력란을 비워 사용할 수 있습니다. 직접 입력한 날짜가 우선합니다. Streamlit은 시작 분의 00초와 종료 분의 59초를 사용합니다.
+- 일반 수집과 누락건 수집은 실행 날짜를 API 요청을 만들 때 적용합니다. 조회 날짜가 바뀌어도 원본 payload JSON의 날짜는 바뀌지 않습니다.
 
 프로젝트에서 `.env` 파일을 사용하는 경우 프로젝트 루트에 `.env` 파일을 생성합니다.
 
@@ -720,9 +976,20 @@ DefaultCredentialsError
 ```env
 SPRINKLR_API_KEY=
 SPRINKLR_ACCESS_TOKEN=
+GEMINI_API_KEY=
+YOUTUBE_DATA_API_KEY=
+
+# 선택
+# GEMINI_MODEL=
+# GEMINI_MAX_WORKERS=3
+
+# 클라우드 주간 배치에서만 사용
+CAMPAIGN_RESULT_BUCKET=
+SLACK_BOT_TOKEN=
+SLACK_RECIPIENT_ID=
 ```
 
-다음 항목은 실제 코드에서 사용하는 변수명을 확인한 후 수정해야 합니다.
+`.env.example`을 복사해 사용할 수 있습니다.
 
 ### 7.1 보안 주의사항
 
@@ -759,7 +1026,7 @@ __pycache__/
 # Generated outputs
 logs/
 output/
-media/
+media_output/
 
 # Credentials
 service-account*.json
@@ -772,7 +1039,7 @@ credentials*.json
 Thumbs.db
 ```
 
-JSON Schema 및 프로젝트 설정 파일까지 제외되지 않도록 `*.json` 전체를 `.gitignore`에 등록하지 않는 것을 권장합니다. 따라서 `prompts/response_schema.json`, `config/country_subsidiary_mapping.json`과 같이 프로젝트 실행에 필요한 JSON 파일은 Git에서 관리할 수 있습니다.
+JSON Schema 가 제외되지 않도록 `*.json` 전체를 `.gitignore`에 등록하지 않는 것을 권장합니다. 따라서 `prompts/response_schema.json`처럼 프로젝트 실행에 필요한 JSON 파일은 Git에서 관리할 수 있습니다.
 
 ---
 
@@ -786,8 +1053,8 @@ JSON Schema 및 프로젝트 설정 파일까지 제외되지 않도록 `*.json`
 * 1절의 필수 운영 규칙을 완료했는지 확인
 * 실행 대상 날짜가 올바른지 확인
 * 입력 Excel 파일이 지정된 경로에 존재하는지 확인
-* Prompt, JSON Schema 및 `config/country_subsidiary_mapping.json` 파일이 존재하는지 확인
-* Google Cloud 계정과 프로젝트가 올바른지 확인
+* Prompt, JSON Schema 및 `config.yaml` 파일이 존재하는지 확인
+* Gemini API 키가 설정돼 있는지 확인
 * 기존 결과 파일이 있는 경우 덮어쓰기 여부 확인
 
 ---
@@ -869,14 +1136,14 @@ Author Screen Name
 사용할 실행 차수의 Output 폴더를 명시합니다.
 
 ```powershell
-python sprinklr_export_excel.py `
+python -m data_collection.sprinklr_export_excel `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python sprinklr_export_excel.py `
+uv run python -m data_collection.sprinklr_export_excel `
   --output-dir "output\260805_2차"
 ```
 
@@ -967,14 +1234,14 @@ Query
 사용할 실행 차수의 Output 폴더를 명시합니다.
 
 ```powershell
-python raw_to_processed.py `
+python -m data_processing.raw_to_processed `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python raw_to_processed.py `
+uv run python -m data_processing.raw_to_processed `
   --output-dir "output\260805_2차"
 ```
 
@@ -997,6 +1264,26 @@ output/
 * Excel 시트명은 코드에서 사용하는 이름과 정확히 일치해야 합니다.
 * 필수 컬럼의 공백이나 오탈자로 인해 실행이 실패할 수 있습니다.
 * 이 단계에서 생성된 결과 파일은 다음 단계에서 직접 사용되므로 파일명을 임의로 변경하지 않는 것을 권장합니다.
+
+---
+
+### 9.2b `consumer_reaction_url.py`
+
+#### 목적
+
+2a단계가 만든 Processed Excel의 `로컬 캠페인 리스트_QHB8` 시트를 읽고, 게시물별 소비자 댓글·답글 링크를 찾아 URL 컬럼을 `게시물 URL` + 줄바꿈 + `댓글 URL` 형식으로 갱신합니다. 다른 컬럼은 바꾸지 않습니다.
+
+#### 플랫폼별 조회 방법
+
+| 플랫폼 | 조회 방법 |
+|---|---|
+| YouTube | YouTube Data API v3 (`YOUTUBE_DATA_API_KEY`) |
+| Instagram | `yt-dlp` |
+| X | Sprinklr API |
+| Facebook | 로그인한 Edge 프로필(`.fb_browser_profile`) |
+| TikTok | Sprinklr Listening API |
+
+실행 명령은 **3.2절**을 따릅니다. 3분마다 중간 저장하며, 다시 실행하면 이어서 처리합니다.
 
 ---
 
@@ -1052,14 +1339,14 @@ gallery-dl -v "게시물_URL"
 예시:
 
 ```text
-media/
+media_output/
 └─ 260724/
 ```
 
 날짜 폴더 내부에 원본 Sheet 이름을 기준으로 하위 폴더가 생성됩니다.
 
 ```text
-media/
+media_output/
 └─ 260724/
    ├─ Raw Data_원문/
    └─ Raw Data_전략법인/
@@ -1105,23 +1392,23 @@ Raw Data_원문_15_03.mp4
 Output과 Media에 동일한 실행 차수를 명시합니다.
 
 ```powershell
-python media_extractor.py `
+python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python media_extractor.py `
+uv run python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 #### 출력 결과
 
 ```text
-media/
+media_output/
 └─ YYMMDD 또는 YYMMDD_N차/
    ├─ Raw Data_원문/
    │  ├─ Raw Data_원문_행번호.jpg
@@ -1260,7 +1547,7 @@ Samsung Korea / SamsungKorea / Samsung Korea 삼성전자 계정
 Country–Subsidiary 매핑은 다음 파일의 정확한 Country 문자열을 기준으로 처리합니다.
 
 ```text
-config/country_subsidiary_mapping.json
+config.yaml
 ```
 
 예:
@@ -1296,27 +1583,21 @@ Facebook 게시물 → Facebook 팔로워
 
 #### 실행 전 인증
 
-매일 실행 전에 다음 명령을 수행합니다.
-
-```powershell
-gcloud auth application-default login
-```
-
-계정 로그인, 프로젝트 설정, 인증 만료 및 PowerShell 오류 대응은 **6.4절 Google Cloud 인증**을 참고합니다.
+`.env`의 `GEMINI_API_KEY`를 확인합니다. 설정 방법은 6.4절을 참고합니다.
 
 #### 개별 실행 명령어 — 4단계 오류 복구용
 
 사용할 실행 차수의 Output 폴더를 명시합니다.
 
 ```powershell
-python llm_analysis_pipeline.py `
+python -m data_processing.llm_analysis_pipeline `
   --output-dir "output\260805_2차"
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python llm_analysis_pipeline.py `
+uv run python -m data_processing.llm_analysis_pipeline `
   --output-dir "output\260805_2차"
 ```
 
@@ -1336,11 +1617,11 @@ output/
 
 #### 주의사항
 
-* Google Cloud 프로젝트 또는 Region 설정이 잘못되면 모델을 찾지 못할 수 있습니다.
+* `GEMINI_API_KEY`나 모델 ID 설정이 잘못되면 API 호출이 실패합니다.
 * Prompt와 JSON Schema의 구조가 서로 맞지 않으면 응답 파싱이 실패할 수 있습니다.
 * 이미지나 영상 파일이 손상되면 해당 게시물 분석이 실패할 수 있습니다.
 * 한 게시물에 여러 미디어가 존재하는 경우 모든 파일이 하나의 Input Set에 포함되는지 확인해야 합니다.
-* 기존 성공 결과를 자동으로 건너뛰지 않으면 전체 행이 다시 호출될 수 있습니다.
+* 중간에 끊긴 실행은 성공한 행을 다시 호출하지 않습니다. 완료된 결과를 `--overwrite-results`로 다시 만들면 전체 행을 다시 호출합니다.
 * LLM 응답은 항상 완전히 동일하지 않을 수 있으므로 **14절의 소량 테스트 절차**와 **15절의 검증 체크리스트**를 따릅니다.
 
 ---
@@ -1376,13 +1657,13 @@ output\Buzz_Volume\\
 #### 개별 실행 명령어
 
 ```powershell
-python buzz_volume_adaptor.py
+python -m buzz_volume.buzz_volume_adaptor
 ```
 
 `uv` 환경:
 
 ```powershell
-uv run python buzz_volume_adaptor.py
+uv run python -m buzz_volume.buzz_volume_adaptor
 ```
 
 Buzz Volume 모듈은 공용 `output\Buzz_Volume` 경로를 사용하므로 `--output-dir` 또는 `--media-dir`을 입력하지 않습니다.
@@ -1446,7 +1727,8 @@ output\Buzz_Volume\artifacts\response_samples\\
 | 단계 | 실행 파일 | 입력 | 출력 | 다음 단계 사용 여부 |
 | --- | --- | --- | --- | --- |
 | 1 | `sprinklr_export_excel.py` | Sprinklr API 및 조회 기간 | Raw Excel | 2·3단계 입력 |
-| 2 | `raw_to_processed.py` | 같은 실행 차수의 Raw Excel | Processed Excel | 4단계 입력 |
+| 2a | `raw_to_processed.py` | 같은 실행 차수의 Raw Excel | Processed Excel | 2b·4단계 입력 |
+| 2b | `consumer_reaction_url.py` | 같은 실행 차수의 Processed Excel | URL 컬럼이 갱신된 Processed Excel | 4단계 입력 |
 | 3 | `media_extractor.py` | 같은 실행 차수의 Raw Excel 및 게시물 URL | Media Result Excel 및 로컬 이미지·영상 | 4단계 입력 |
 | 4 | `llm_analysis_pipeline.py` | Processed Excel, Media Result, 미디어, Prompt, Schema | LLM 분석 결과 | 차수별 분석 산출물 |
 | 수동 통합·정제 | 사용자 작업 | 1차·2차 등 여러 결과 | Buzz Volume 이외 항목이 완료된 통합 Excel | 5단계 입력 |
@@ -1470,13 +1752,9 @@ cd "C:\Users\사용자명\Desktop\Local_Campaign_Automation"
 .\.venv\Scripts\Activate.ps1
 ```
 
-### Step 2. Application Default Credentials 갱신
+### Step 2. Gemini API 키 확인
 
-```powershell
-gcloud auth application-default login
-```
-
-계정 인증이 만료된 경우에는 `gcloud auth login`도 수행합니다.
+`.env`의 `GEMINI_API_KEY`가 설정돼 있는지 확인합니다.
 
 ### Step 3. 전체 파이프라인 1~4단계 실행
 
@@ -1499,7 +1777,7 @@ uv run streamlit run streamlit_app.py
 ```text
 실행 차수: 2차
 Output 폴더: ...\output\260805_2차
-Media 폴더: ...\media\260805_2차
+Media 폴더: ...\media_output\260805_2차
 ```
 
 ### Step 4. 1~4단계 결과 확인
@@ -1511,9 +1789,9 @@ Media 폴더: ...\media\260805_2차
 예시:
 
 ```powershell
-python media_extractor.py `
+python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 ### Step 5. 여러 차수 결과 통합 및 최종 정제
@@ -1535,7 +1813,7 @@ output\Buzz_Volume\\
 ### Step 6. Buzz Volume 별도 실행
 
 ```powershell
-python buzz_volume_adaptor.py
+python -m buzz_volume.buzz_volume_adaptor
 ```
 
 입력 예시:
@@ -1648,47 +1926,9 @@ FileNotFoundError
 & "C:\Users\사용자명\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" auth login
 ```
 
-### 12.7 Google Cloud 인증 오류
+### 12.7 Gemini API 인증 오류
 
-예시 오류:
-
-```text
-Reauthentication failed
-cannot prompt during non-interactive execution
-```
-
-계정 로그인과 Application Default Credentials 인증을 다시 수행합니다.
-
-```powershell
-gcloud auth login
-gcloud auth application-default login
-```
-
-계정을 확인합니다.
-
-```powershell
-gcloud auth list
-```
-
-필요한 계정을 활성화합니다.
-
-```powershell
-gcloud config set account 계정이메일
-```
-
-### 12.8 Google Cloud 프로젝트 오류
-
-현재 프로젝트 확인:
-
-```powershell
-gcloud config get-value project
-```
-
-프로젝트 설정:
-
-```powershell
-gcloud config set project PROJECT_ID
-```
+`GEMINI_API_KEY` 설정과 키의 Gemini Developer API 접근 권한을 확인합니다. 모델 ID는 `config.yaml`의 `gemini.model`에서 확인합니다.
 
 ### 12.9 미디어 추출 실패
 
@@ -1750,15 +1990,15 @@ RuntimeError: 모듈명 실행 실패 (return code: 1)
 예를 들어 `260805_2차`의 3단계가 실패했다면 다음처럼 재실행합니다.
 
 ```powershell
-python media_extractor.py `
+python -m data_collection.media_extractor `
   --output-dir "output\260805_2차" `
-  --media-dir "media\260805_2차"
+  --media-dir "media_output\260805_2차"
 ```
 
 3단계가 정상 완료된 뒤 4단계를 실행합니다.
 
 ```powershell
-python llm_analysis_pipeline.py `
+python -m data_processing.llm_analysis_pipeline `
   --output-dir "output\260805_2차"
 ```
 
@@ -1801,7 +2041,7 @@ python llm_analysis_pipeline.py `
 
 ## 14. 비용 및 실행량 주의사항
 
-LLM 분석 단계에서는 Google Cloud 및 Gemini 또는 Vertex AI 사용 비용이 발생할 수 있습니다.
+LLM 분석 단계에서는 Gemini API 사용 비용이 발생할 수 있습니다.
 
 대량 실행 전 다음 절차를 권장합니다.
 
@@ -1861,7 +2101,7 @@ LLM 분석 단계에서는 Google Cloud 및 Gemini 또는 Vertex AI 사용 비�
 ### LLM 분석 결과
 
 ```text
-[ ] Google Cloud 인증이 정상적으로 완료되었다.
+[ ] GEMINI_API_KEY가 설정되어 있다.
 [ ] Prompt 파일이 정상적으로 로드되었다.
 [ ] JSON Schema가 정상적으로 로드되었다.
 [ ] LLM Input Set 개수가 예상 행 수와 일치한다.

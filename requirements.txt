@@ -10,3 +10,5 @@ pillow
 streamlit
 google-cloud-bigquery
 pyyaml
+google-cloud-storage
+slack-sdk

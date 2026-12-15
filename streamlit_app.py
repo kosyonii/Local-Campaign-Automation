@@ -2,12 +2,23 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from pathlib import Path
-import shutil
 import time
 import traceback
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import streamlit as st
+
+from pipeline_management.gemini_client import gemini_api_key
+from pipeline_management.pipeline_run_paths import (
+    BUZZ_VOLUME_MODULE,
+    BUZZ_VOLUME_PAYLOAD,
+    MISSING_MEDIA_ROOT,
+    MISSING_OUTPUT_ROOT,
+    PROJECT_ROOT,
+    pipeline_script_path,
+)
+from pipeline_management.settings import previous_week_range, sprinklr_date_defaults
 
 
 # =============================================================================
@@ -19,8 +30,6 @@ st.set_page_config(
     page_icon="📊",
     layout="wide",
 )
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 
 REQUIRED_PROJECT_FILES = (
     "pipeline_service.py",
@@ -35,10 +44,8 @@ REQUIRED_PROJECT_FILES = (
 
 BUZZ_VOLUME_REQUIRED_FILES = (
     "buzz_volume_adaptor.py",
-    "payload/buzz_volume_base_payload.json",
+    BUZZ_VOLUME_PAYLOAD.relative_to(PROJECT_ROOT).as_posix(),
 )
-
-BUZZ_VOLUME_MODULE = "buzz_volume_adaptor.py"
 
 MODULE_LABELS = {
     "sprinklr_export_excel.py": "Sprinklr Export",
@@ -56,7 +63,7 @@ MODULE_ORDER = tuple(MODULE_LABELS)
 SERVICE_IMPORT_ERROR: Exception | None = None
 
 try:
-    from pipeline_service import (
+    from pipeline_management.pipeline_service import (
         PipelineProgress,
         build_buzz_volume_paths,
         build_expected_run_artifacts,
@@ -97,14 +104,20 @@ def _initialize_session_state() -> None:
         second=0,
         microsecond=0,
     )
-    default_start = now - timedelta(days=1)
+    configured_start, configured_end = sprinklr_date_defaults()
+    default_start = configured_start or (now - timedelta(days=1))
+    default_end = configured_end or now
+    # 누락건은 로컬 캠페인과 같은 전주 월~일 (config 기본 기간과 무관)
+    missing_start, missing_end = previous_week_range(
+        datetime.now(ZoneInfo("Asia/Seoul")).date()
+    )
 
     defaults: dict[str, Any] = {
         # Full Pipeline
         "start_date": default_start.date(),
         "start_time": default_start.time(),
-        "end_date": now.date(),
-        "end_time": now.time(),
+        "end_date": default_end.date(),
+        "end_time": default_end.time(),
         "last_logs": [],
         "last_result": None,
         "last_error": None,
@@ -112,10 +125,11 @@ def _initialize_session_state() -> None:
         # Missing Cases
         "missing_query": "",
         "missing_query_initialized": False,
-        "missing_start_date": default_start.date(),
-        "missing_start_time": default_start.time(),
-        "missing_end_date": now.date(),
-        "missing_end_time": now.time(),
+        "missing_start_date": missing_start.date(),
+        "missing_start_time": missing_start.time(),
+        "missing_end_date": missing_end.date(),
+        "missing_end_time": missing_end.time(),
+        "missing_overwrite": False,
         "missing_last_logs": [],
         "missing_last_result": None,
         "missing_last_error": None,
@@ -126,8 +140,8 @@ def _initialize_session_state() -> None:
         "individual_overwrite": False,
         "individual_start_date": default_start.date(),
         "individual_start_time": default_start.time(),
-        "individual_end_date": now.date(),
-        "individual_end_time": now.time(),
+        "individual_end_date": default_end.date(),
+        "individual_end_time": default_end.time(),
         "individual_last_logs": [],
         "individual_last_result": None,
         "individual_last_error": None,
@@ -179,7 +193,7 @@ def _check_environment() -> tuple[
         core_files_ok
         checks
 
-    Full Pipeline은 Google ADC 확인을 수행하므로 gcloud까지 필요하고,
+    Full Pipeline은 Gemini API 키까지 필요하고,
     Individual Module 중 LLM 이외의 모듈은 core files만 있으면 된다.
     """
 
@@ -187,7 +201,10 @@ def _check_environment() -> tuple[
     core_results: list[bool] = []
 
     for file_name in REQUIRED_PROJECT_FILES:
-        file_path = PROJECT_ROOT / file_name
+        if file_name in {"pipeline_service.py", "pipeline_run_paths.py"}:
+            file_path = PROJECT_ROOT / "pipeline_management" / file_name
+        else:
+            file_path = pipeline_script_path(PROJECT_ROOT, file_name)
         exists = file_path.is_file()
         core_results.append(exists)
         checks.append(
@@ -221,18 +238,17 @@ def _check_environment() -> tuple[
             )
         )
 
-    gcloud_path = shutil.which("gcloud")
-    gcloud_ok = gcloud_path is not None
+    gemini_key_ok = bool(gemini_api_key())
     checks.append(
         (
-            "Google Cloud CLI (gcloud)",
-            gcloud_ok,
-            gcloud_path or "PATH에서 찾지 못함",
+            "Gemini API key",
+            gemini_key_ok,
+            "설정됨" if gemini_key_ok else "GEMINI_API_KEY 환경변수 설정 필요",
         )
     )
 
     core_files_ok = all(core_results)
-    full_pipeline_ok = core_files_ok and gcloud_ok
+    full_pipeline_ok = core_files_ok and gemini_key_ok
 
     return (
         full_pipeline_ok,
@@ -249,8 +265,8 @@ def _render_environment_check(
         expanded=False,
     ):
         st.caption(
-            "프로젝트 핵심 파일과 Google Cloud CLI 상태를 확인합니다. "
-            "LLM Analysis 및 Full Pipeline에는 gcloud가 필요합니다."
+            "프로젝트 핵심 파일과 Gemini API 키 설정을 확인합니다. "
+            "LLM Analysis 및 Full Pipeline에는 GEMINI_API_KEY가 필요합니다."
         )
 
         for name, passed, detail in checks:
@@ -572,7 +588,10 @@ def _check_buzz_environment() -> tuple[
     checks: list[tuple[str, bool, str]] = []
 
     for relative_path in BUZZ_VOLUME_REQUIRED_FILES:
-        file_path = PROJECT_ROOT / relative_path
+        if relative_path == BUZZ_VOLUME_MODULE:
+            file_path = pipeline_script_path(PROJECT_ROOT, relative_path)
+        else:
+            file_path = BUZZ_VOLUME_PAYLOAD
         checks.append(
             (
                 relative_path,
@@ -1183,8 +1202,8 @@ def _render_missing_cases_tab() -> None:
     st.subheader("Missing Cases")
     st.write(
         "기존 누락건 운영 절차를 그대로 Web UI에서 실행합니다. "
-        "QUERY를 입력하면 payload_6_1_누락건.json의 QUERY values만 교체한 뒤 "
-        "`누락/run_pipeline.py`를 실행합니다."
+        "QUERY를 입력하면 payload_6_1_missing_cases.json의 QUERY values만 교체한 뒤 "
+        "`missing_cases/run_pipeline.py`를 실행합니다."
     )
     st.info(
         "기존처럼 별도로 `cd 누락`하거나 JSON을 직접 열어 수정할 필요가 없습니다. "
@@ -1217,6 +1236,10 @@ def _render_missing_cases_tab() -> None:
         missing_environment_ok = _render_dependency_checks(
             checks
         )
+
+    missing_gemini_key_ok = bool(gemini_api_key())
+    if not missing_gemini_key_ok:
+        st.error("누락건 분석을 실행하려면 GEMINI_API_KEY를 설정하세요.")
 
     if not missing_environment_ok:
         st.error(
@@ -1289,11 +1312,21 @@ def _render_missing_cases_tab() -> None:
                 step=timedelta(minutes=1),
             )
 
+        overwrite_existing = st.checkbox(
+            "기존 결과가 있으면 덮어쓰기 허용",
+            key="missing_overwrite",
+            help=(
+                "4단계 전체를 다시 실행합니다. "
+                "Sprinklr 재조회와 Gemini 전체 행 재호출이 발생합니다."
+            ),
+        )
+
         submitted = st.form_submit_button(
             "▶ Run Missing Cases Pipeline",
             type="primary",
             disabled=(
                 not missing_environment_ok
+                or not missing_gemini_key_ok
                 or run_missing_cases_pipeline is None
             ),
         )
@@ -1317,15 +1350,11 @@ def _render_missing_cases_tab() -> None:
         )
 
         predicted_output = (
-            PROJECT_ROOT
-            / "누락"
-            / "output_누락"
+            MISSING_OUTPUT_ROOT
             / f"{input_date}_누락"
         )
         predicted_media = (
-            PROJECT_ROOT
-            / "누락"
-            / "media_누락"
+            MISSING_MEDIA_ROOT
             / f"{input_date}_누락"
         )
 
@@ -1359,7 +1388,7 @@ def _render_missing_cases_tab() -> None:
         if predicted_output.exists() or predicted_media.exists():
             st.warning(
                 "같은 작업 날짜의 누락 Output/Media 폴더가 이미 존재합니다. "
-                "기존 누락 run_pipeline.py의 기존 결과 보호/덮어쓰기 규칙이 그대로 적용됩니다."
+                "덮어쓰기를 허용하지 않으면 실행이 중단되고, 허용하면 기존 결과가 교체됩니다."
             )
 
     if submitted:
@@ -1478,6 +1507,7 @@ def _render_missing_cases_tab() -> None:
                 start_datetime=start_datetime,
                 end_datetime=end_datetime,
                 query_text=query_text,
+                overwrite_existing=overwrite_existing,
                 log_callback=log_callback,
                 progress_callback=progress_callback,
             )
@@ -1946,7 +1976,7 @@ def _render_full_pipeline_tab(
 def _render_individual_module_tab(
     *,
     core_files_ok: bool,
-    gcloud_ok: bool,
+    gemini_key_ok: bool,
 ) -> None:
     st.subheader("Individual Module")
     st.write(
@@ -2100,9 +2130,9 @@ def _render_individual_module_tab(
             dependency_checks
         )
 
-    if selected_module == "llm_analysis_pipeline.py" and not gcloud_ok:
+    if selected_module == "llm_analysis_pipeline.py" and not gemini_key_ok:
         st.error(
-            "LLM Analysis 개별 실행에는 Google Cloud CLI(gcloud)가 필요합니다."
+            "LLM Analysis 개별 실행에는 GEMINI_API_KEY가 필요합니다."
         )
         dependencies_ok = False
 
@@ -2177,7 +2207,7 @@ def _render_individual_module_tab(
     )
 
     if selected_module == "llm_analysis_pipeline.py":
-        run_disabled = run_disabled or not gcloud_ok
+        run_disabled = run_disabled or not gemini_key_ok
 
     run_clicked = st.button(
         f"▶ Run {MODULE_LABELS[selected_module]}",
@@ -2401,7 +2431,7 @@ _render_environment_check(
     environment_checks
 )
 
-gcloud_ok = shutil.which("gcloud") is not None
+gemini_key_ok = bool(gemini_api_key())
 
 full_tab, missing_tab, individual_tab, buzz_tab = st.tabs(
     [
@@ -2423,7 +2453,7 @@ with missing_tab:
 with individual_tab:
     _render_individual_module_tab(
         core_files_ok=core_files_ok,
-        gcloud_ok=gcloud_ok,
+        gemini_key_ok=gemini_key_ok,
     )
 
 with buzz_tab:
@@ -2433,7 +2463,7 @@ with buzz_tab:
 st.divider()
 st.caption(
     "Full Pipeline은 새로운 정규 실행 차수를 생성합니다. "
-    "Missing Cases는 payload QUERY를 갱신한 뒤 기존 `누락/` 서브 파이프라인을 실행합니다. "
+    "Missing Cases는 payload QUERY를 갱신한 뒤 `missing_cases/` 서브 파이프라인을 실행합니다. "
     "Individual Module은 기존 정규 실행 차수를 재사용하고, "
     "Buzz Volume은 통합·정제 완료된 최종 Excel을 대상으로 별도 실행합니다."
 )
