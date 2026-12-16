@@ -17,6 +17,7 @@ COPY pipeline_management/ pipeline_management/
 COPY data_collection/ data_collection/
 COPY data_processing/ data_processing/
 COPY flagging/ flagging/
+COPY thumbnail_collector/ thumbnail_collector/
 COPY sprinklr_payloads/ sprinklr_payloads/
 COPY prompts/ prompts/
 

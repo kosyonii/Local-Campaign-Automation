@@ -10,6 +10,8 @@
 !data_processing/**
 !flagging/
 !flagging/**
+!thumbnail_collector/
+!thumbnail_collector/**
 !sprinklr_payloads/
 !sprinklr_payloads/**
 !prompts/

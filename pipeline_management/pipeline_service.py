@@ -54,6 +54,8 @@ BUZZ_VOLUME_DAILY_START_DATE = date(2026, 7, 1)
 
 CONSUMER_REACTION_MODULE = "consumer_reaction_url.py"
 MEDIA_EXTRACTOR_MODULE = "media_extractor.py"
+# 셀 안 이미지는 엑셀을 다시 저장하면 사라지므로 마지막 단계여야 한다.
+THUMBNAIL_MODULE = "thumbnail_inserter.py"
 
 # 2b(소비자 반응 URL)와 3단계(미디어 추출)는 서로 다른 파일을 읽고 쓰는
 # 독립 브랜치라서 전체 파이프라인에서는 동시에 실행한다.
@@ -67,6 +69,7 @@ FOLLOW_UP_MODULES = (
     CONSUMER_REACTION_MODULE,
     MEDIA_EXTRACTOR_MODULE,
     "llm_analysis_pipeline.py",
+    THUMBNAIL_MODULE,
 )
 
 PIPELINE_MODULES = (
@@ -80,6 +83,7 @@ MODULE_OVERWRITE_ARGUMENTS = {
     CONSUMER_REACTION_MODULE: "--overwrite",
     "media_extractor.py": "--overwrite",
     "llm_analysis_pipeline.py": "--overwrite-results",
+    THUMBNAIL_MODULE: "--overwrite",
 }
 
 # 실패 시 ERROR 로그로 다시 남기는 줄 수와, 오류 줄을 찾으려고 보관하는 줄 수
@@ -834,17 +838,25 @@ def run_local_campaign_pipeline(
             progress_callback=progress_callback,
         )
 
-        run_module(
-            module_name=module_name,
-            module_inputs=module_inputs,
-            run_paths=run_paths,
-            log_callback=log_callback,
-            artifact_callback=artifact_callback,
-            environment_overrides=(
-                module_environment(module_name) if module_environment else None
-            ),
-            failure_callback=failure_callback,
-        )
+        try:
+            run_module(
+                module_name=module_name,
+                module_inputs=module_inputs,
+                run_paths=run_paths,
+                log_callback=log_callback,
+                artifact_callback=artifact_callback,
+                environment_overrides=(
+                    module_environment(module_name) if module_environment else None
+                ),
+                failure_callback=failure_callback,
+            )
+        except ModuleExecutionError:
+            if module_name != THUMBNAIL_MODULE:
+                raise
+            _emit_log(
+                "⚠️ 썸네일 삽입에 실패했습니다. 최종 결과는 이미지 없는 엑셀입니다.",
+                log_callback=log_callback,
+            )
 
         _emit_progress(
             current_step=current_step,
@@ -1076,12 +1088,19 @@ def build_expected_run_artifacts(
         + formatted_excel.suffix
     )
 
+    thumbnail_excel = llm_completed_excel.with_name(
+        llm_completed_excel.stem
+        + "_thumbnail"
+        + llm_completed_excel.suffix
+    )
+
     return {
         "raw_excel": raw_excel,
         "formatted_excel": formatted_excel,
         "media_result_excel": media_result_excel,
         "llm_log_excel": llm_log_excel,
         "llm_completed_excel": llm_completed_excel,
+        "thumbnail_excel": thumbnail_excel,
     }
 
 
@@ -1181,6 +1200,15 @@ def validate_module_dependencies(
                     passed=artifacts["media_result_excel"].is_file(),
                     detail=str(artifacts["media_result_excel"]),
                 ),
+            )
+        )
+
+    elif module_name == THUMBNAIL_MODULE:
+        checks.append(
+            ModuleDependencyCheck(
+                name="LLM Completed Excel",
+                passed=artifacts["llm_completed_excel"].is_file(),
+                detail=str(artifacts["llm_completed_excel"]),
             )
         )
 
