@@ -23,6 +23,7 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from dotenv import load_dotenv
 
+from pipeline_management.gemini_client import auth_label
 from pipeline_management.gemini_client import create_genai_client as create_genai_client
 from pipeline_management.settings import (
     PIPELINE_CONFIG_PATH,
@@ -5060,7 +5061,7 @@ def main() -> None:
         f"사용자 프롬프트: "
         f"{prompt_bundle.user_prompt_path}"
     )
-    print("인증: Gemini API key")
+    print(f"인증: {auth_label()}")
     print(
         f"모델: "
         f"{GEMINI_MODEL}"

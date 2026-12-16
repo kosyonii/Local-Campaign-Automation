@@ -15,6 +15,18 @@ def use_vertex() -> bool:
     return os.getenv("GOOGLE_GENAI_USE_ENTERPRISE", "").strip().lower() == "true"
 
 
+def _vertex_location() -> str:
+    return os.getenv("GOOGLE_CLOUD_LOCATION", "global")
+
+
+def auth_label() -> str:
+    """실행 로그에 남길 인증 방식."""
+    if not use_vertex():
+        return "Gemini API key"
+    project = os.getenv("GOOGLE_CLOUD_PROJECT", "")
+    return f"Vertex AI (project={project}, location={_vertex_location()})"
+
+
 def create_genai_client():
     from google import genai
     from google.genai import types
@@ -24,7 +36,7 @@ def create_genai_client():
         return genai.Client(
             enterprise=True,  # Vertex AI를 가리키는 SDK 옵션 이름
             project=os.environ["GOOGLE_CLOUD_PROJECT"],
-            location=os.getenv("GOOGLE_CLOUD_LOCATION", "global"),
+            location=_vertex_location(),
         ), types
 
     api_key = gemini_api_key()
