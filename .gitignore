@@ -39,4 +39,5 @@ Thumbs.db
 .claude/settings.json
 
 # 로컬 작업 문서
-docs/
+docs/*
+!docs/*.md
