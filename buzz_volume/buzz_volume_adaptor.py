@@ -20,6 +20,7 @@ from enum import Enum
 from pathlib import Path
 
 from pipeline_management.pipeline_run_paths import BUZZ_VOLUME_PAYLOAD
+from pipeline_management.settings import SPRINKLR_BASE_URL
 from typing import Any
 from zoneinfo import ZoneInfo
 from openpyxl import load_workbook
@@ -106,7 +107,6 @@ RETRYABLE_STATUS_CODES = frozenset({
 })
 
 """사용자 설정 필요"""
-SPRINKLR_BASE_URL = "https://api3.sprinklr.com/prod"
 ENDPOINT = "/api/v2/reports/query"
 
 # 보안상 실제 값은 코드에 직접 쓰기보다 환경변수로 관리

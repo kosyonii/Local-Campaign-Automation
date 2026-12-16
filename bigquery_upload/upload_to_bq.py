@@ -26,7 +26,7 @@ KEY_PATH = (
 )
 
 # BigQuery 정보
-PROJECT_ID = "slcc-buzz-agent-dev"
+PROJECT_ID = os.getenv("BIGQUERY_PROJECT_ID") or "slcc-buzz-agent-dev"
 DATASET_ID = "agent_data"
 TABLE_NAME = "quant_dashboard"
 
@@ -34,7 +34,7 @@ TABLE_NAME = "quant_dashboard"
 TARGET_TABLE_ID = f"{PROJECT_ID}.{DATASET_ID}.{TABLE_NAME}"
 
 # 검수 및 스키마 정리가 끝난 Input Excel 파일
-EXCEL_PATH = r"C:\Users\KEARNEY\Downloads\SEJ - Product.xlsx"
+EXCEL_PATH = os.getenv("BIGQUERY_INPUT_EXCEL") or r"C:\Users\KEARNEY\Downloads\SEJ - Product.xlsx"
 
 # Excel sheet 이름 또는 번호
 # 첫 번째 sheet면 0
