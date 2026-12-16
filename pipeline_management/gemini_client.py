@@ -10,9 +10,22 @@ def gemini_api_key() -> str:
     return os.getenv("GEMINI_API_KEY", "").strip()
 
 
+def use_vertex() -> bool:
+    load_dotenv(PROJECT_ROOT / ".env")
+    return os.getenv("GOOGLE_GENAI_USE_ENTERPRISE", "").strip().lower() == "true"
+
+
 def create_genai_client():
     from google import genai
     from google.genai import types
+
+    if use_vertex():
+        # 인증은 실행 계정(ADC)을 사용하며 API 키는 필요 없다.
+        return genai.Client(
+            enterprise=True,  # Vertex AI를 가리키는 SDK 옵션 이름
+            project=os.environ["GOOGLE_CLOUD_PROJECT"],
+            location=os.getenv("GOOGLE_CLOUD_LOCATION", "global"),
+        ), types
 
     api_key = gemini_api_key()
     if not api_key:

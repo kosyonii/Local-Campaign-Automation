@@ -21,7 +21,7 @@ from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
 from .checkpoint_utils import CHECKPOINT_STORAGE_PREFIX_ENV
 from .failure_info import ModuleExecutionError, mask_secrets
-from .gemini_client import gemini_api_key
+from .gemini_client import gemini_api_key, use_vertex
 from .pipeline_run_paths import MEDIA_ROOT, OUTPUT_ROOT, PROJECT_ROOT, PipelineRunPaths
 from .pipeline_service import (
     PipelineProgress,
@@ -365,7 +365,7 @@ def run_stages(
     def stage_environment(module: str) -> dict[str, str]:
         return {CHECKPOINT_STORAGE_PREFIX_ENV: f"{state.path}/{STAGE_DIRS[module]}"}
 
-    if "llm_analysis_pipeline.py" not in done and not gemini_api_key():
+    if "llm_analysis_pipeline.py" not in done and not use_vertex() and not gemini_api_key():
         notes.append("GEMINI_API_KEY 설정을 확인하세요.")
         raise RuntimeError("Gemini API key missing")
     restore_outputs(bucket, state.path, stages, run_paths)
