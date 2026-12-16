@@ -155,7 +155,7 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 브라우저가 `http://localhost:8501`로 열립니다. `start_streamlit_server.bat`은 쓰지 않습니다. 이 파일은 다른 PC의 고정 경로를 가리킵니다.
 화면을 띄운 PowerShell 창은 실행이 끝날 때까지 닫지 않습니다.
 
-#### 4-2. 전체 실행 (1~4단계)
+#### 4-2. 전체 실행 (1~4단계와 썸네일)
 
 `Full Pipeline` 탭에서 조회 시작/종료 시각을 입력하고 실행 버튼을 누릅니다.
 
@@ -177,8 +177,9 @@ pip 방식: `python -m streamlit run streamlit_app.py`
 | 2b | `consumer_reaction_url.py` | 게시물별 소비자 댓글·답글 링크를 정제본의 URL 컬럼에 추가 |
 | 3 | `media_extractor.py` | 게시물 이미지·영상 다운로드 |
 | 4 | `llm_analysis_pipeline.py` | Gemini 분석 |
+| 썸네일 | `thumbnail_inserter.py` | `Campaign Image` 셀에 게시물 대표 이미지 삽입 |
 
-2b와 3단계는 동시에 실행됩니다.
+2b와 3단계는 동시에 실행됩니다. 최종 결과는 실행 폴더의 `..._llm_completed_thumbnail.xlsx`입니다. 썸네일 삽입이 실패하면 이미지 없는 `..._llm_completed.xlsx`를 사용합니다.
 
 다른 탭: `Missing Cases`(누락건 보완), `Individual Module`(단계별 재실행), `Buzz Volume`(별도 실행). 사용법은 이 문서 3.2~3.4절을 참고합니다.
 
@@ -225,6 +226,7 @@ uv run python -m data_processing.llm_analysis_pipeline --output-dir "output\2609
 - 2b·3·4단계는 입력 파일의 내용이 바뀌었으면 옛 체크포인트를 자동으로 무시합니다. 수정 시각만 달라진 경우는 같은 입력으로 봅니다.
 - 2a단계는 로컬에서 입력 변경을 확인하지 않습니다. 1단계를 다시 만든 뒤에는 `output` 실행 폴더의 `.…_v01_formatted.checkpoint.xlsx`, `.…_v01_formatted.checkpoint.json`을 지우고 실행합니다.
 - 이미 완성된 결과를 일부러 다시 만들 때만 `--overwrite`(1~3단계), `--overwrite-results`(4단계)를 붙입니다.
+- 썸네일 단계는 PowerShell 직접 실행을 지원하지 않습니다. `Individual Module` 탭에서 `Thumbnail`을 골라 실행합니다.
 
 ---
 
@@ -297,6 +299,7 @@ run_pipeline.py
 - URL 칸에 게시물 링크와 댓글(`/c/`) 링크가 함께 있으면 게시물 링크를 씁니다. `Campaign Name`이 빈 행은 건너뜁니다.
 - 다른 방법으로 받지 못한 게시물의 URL은 thumbdownloader.com에 전달됩니다.
 - **이 엑셀을 openpyxl로 다시 저장하면 셀 안 이미지가 사라집니다.**
+- `Individual Module` 탭에서 `Thumbnail`만 다시 실행할 수 있습니다. 4단계 결과가 있어야 하며, 썸네일 결과가 이미 있으면 덮어쓰기를 허용해야 합니다.
 
 수집 코드는 팀에서 배포한 썸네일 수집기(2026-12-16판)를 `thumbnail_collector/`에 복사한 것입니다. 위의 `/c/` 링크 처리(`campaign_profiles.py`)만 수정했습니다.
 
@@ -310,7 +313,7 @@ run_pipeline.py
     └─ output/Buzz_Volume/completed에 최종 결과 저장
 ```
 
-정상 운영 시 1~4단계는 Streamlit 화면의 `Full Pipeline` 탭으로 실행합니다(`run_pipeline.py`를 내부에서 호출). 개별 모듈 명령어는 특정 단계에서 오류가 발생했거나, 이미 만들어진 실행 차수 폴더에서 해당 단계만 다시 실행할 때 사용합니다.
+정상 운영 시 1~4단계와 썸네일 단계는 Streamlit 화면의 `Full Pipeline` 탭으로 실행합니다(`run_pipeline.py`를 내부에서 호출). 개별 모듈 명령어는 특정 단계에서 오류가 발생했거나, 이미 만들어진 실행 차수 폴더에서 해당 단계만 다시 실행할 때 사용합니다.
 
 ### 반드시 확인해야 하는 운영 규칙
 
@@ -389,6 +392,13 @@ run_pipeline.py
         └─ 분석 결과 저장
         │
         ▼
+[썸네일] thumbnail_inserter.py
+        │
+        ├─ 게시물 대표 이미지 수집
+        ├─ Campaign Image 셀 안에 삽입
+        └─ ..._llm_completed_thumbnail.xlsx 생성
+        │
+        ▼
 1차·2차 등 실행 결과 통합 및 사용자 최종 정제
         │
         ├─ Buzz Volume 이외 항목 완료
@@ -404,7 +414,7 @@ run_pipeline.py
         └─ output/Buzz_Volume/completed에 결과 저장
 ```
 
-1~4단계 중 앞 단계가 실패하면 `run_pipeline.py`는 즉시 중단됩니다. 이는 불완전하거나 이전에 생성된 파일을 후속 모듈이 잘못 처리하는 것을 방지하기 위한 동작입니다.
+1~4단계 중 앞 단계가 실패하면 `run_pipeline.py`는 즉시 중단됩니다. 마지막 썸네일 단계가 실패하면 중단하지 않고 경고를 남기며, 최종 결과는 이미지 없는 엑셀입니다. 이는 불완전하거나 이전에 생성된 파일을 후속 모듈이 잘못 처리하는 것을 방지하기 위한 동작입니다.
 
 Buzz Volume 모듈은 1~4단계가 완료된 직후 자동 실행되지 않습니다. 여러 차수의 데이터를 통합하고 수동 정제한 최종 파일을 준비한 후 별도로 실행합니다.
 
@@ -686,6 +696,13 @@ filters의 values 값을 연결된 Query로 업데이트
 
 #### Step 2. 프로젝트 루트에서 누락 파이프라인 실행
 
+Streamlit의 `Missing Cases` 탭에서도 실행할 수 있습니다.
+
+- 조회 기간의 기본값은 한국시간 기준 직전 주 월요일 00:00부터 일요일 23:59까지입니다. `config.yaml`의 `sprinklr` 기간과 무관합니다.
+- 같은 작업 날짜의 결과가 이미 있으면 실행이 중단됩니다. 다시 만들려면 `기존 결과가 있으면 덮어쓰기 허용`을 선택합니다. Sprinklr 재조회와 Gemini 전체 행 재호출이 발생합니다.
+
+명령어로 실행하는 방법은 다음과 같습니다. 덮어쓰려면 끝에 `--overwrite`를 붙입니다.
+
 ```powershell
 python -m missing_cases.run_pipeline
 ```
@@ -728,10 +745,14 @@ uv run python -m missing_cases.run_pipeline
   ├─ 3_reaction/
   ├─ 4_media/          내려받은 미디어 포함
   ├─ 5_llm/
-  ├─ report/           최종 Excel, run_status Excel
+  ├─ 6_thumbnail/      대표 이미지를 넣은 Excel
+  ├─ report/           이미지 없는 최종 Excel, run_status Excel
   └─ delivery-*.json   Slack 발송 기록
   ```
 
+- Slack으로는 썸네일 Excel을 보냅니다. 썸네일 단계가 실패했으면 이미지 없는 Excel을 경고와 함께 보냅니다.
+- `YOUTUBE_DATA_API_KEY`가 없어도 실행은 계속하며, 로그·상태 표·Slack 요약에 YouTube 댓글 링크가 빠졌다는 경고를 표시합니다.
+- Slack이 분명히 거절한 발송은 다시 보낼 수 있고, 전달 여부가 불확실한 실패는 중복 발송을 막기 위해 차단합니다.
 - Slack 전송만 다시 시도할 때는 같은 조회 기간에 `--resend-run <차수>`를 사용합니다. 기록된 DM 스레드와 버킷의 산출물을 재사용합니다.
 - 성공하지 못한 차수를 손으로 이어서 실행할 때는 `--resume-run <차수>`를 사용합니다. 남은 단계를 끝까지 실행하고 발송하며, `--collect-only`를 함께 주면 저장만 합니다. 반드시 Cloud Run Job에서 실행합니다(`gcloud run jobs execute slcc-local-campaign-weekly --project slcc-buzz-agent-dev --region us-central1 --args="--resume-run,<차수>"`). 내 PC에서 실행하면 저장된 미디어 경로가 맞지 않아 미디어가 있는 게시물의 LLM 분석이 빠진 결과가 성공으로 처리될 수 있습니다. 이미 성공한 차수에는 쓸 수 없으며, 다시 돌리려면 새 차수로 처음부터 실행합니다. 기존 기간을 지정할 때는 `--start "2026-12-07 00:00:00" --end "2026-12-13 23:59:59"`처럼 날짜와 시간 사이에 공백을 사용합니다.
 - `status.json`이 없는 이전 구조의 차수는 재개하거나 재발송할 수 없습니다. 새 코드는 그 주 발송이 끝난 뒤에 배포합니다.
@@ -793,6 +814,7 @@ Local_Campaign_Automation
 ├─ bigquery_upload/
 ├─ missing_cases/        # Missing-case modules and response samples
 ├─ flagging/             # Sprinklr 원본 수기 검수 보조
+├─ thumbnail_collector/  # 썸네일 수집·삽입 (팀 배포본 복사)
 ├─ tests/
 ├─ scripts/              # Cloud Run Job 배포 스크립트
 ├─ Dockerfile.cloud      # 클라우드 배치 이미지
@@ -814,7 +836,10 @@ Local_Campaign_Automation
 │  │  ├─ {YYMMDD}_SLCC_SOV_Local Campaign Tracking_{월}월_v01.xlsx
 │  │  ├─ {YYMMDD}_SLCC_SOV_Local Campaign Tracking_{월}월_v01_formatted.xlsx
 │  │  ├─ {YYMMDD}_campaign_media_result.xlsx
-│  │  └─ {YYMMDD}_campaign_media_result_llm_result.xlsx
+│  │  ├─ {YYMMDD}_campaign_media_result_llm_result.xlsx
+│  │  ├─ {YYMMDD}_SLCC_SOV_Local Campaign Tracking_{월}월_v01_formatted_llm_completed.xlsx
+│  │  ├─ {YYMMDD}_SLCC_SOV_Local Campaign Tracking_{월}월_v01_formatted_llm_completed_thumbnail.xlsx
+│  │  └─ thumbnail_work/            # 썸네일 수집 작업 파일
 │  │
 │  ├─ YYMMDD_1차/                  # 같은 날짜에 추가 실행 시 기존 첫 실행 폴더
 │  ├─ YYMMDD_2차/                  # 같은 날짜의 두 번째 실행 폴더
@@ -947,6 +972,10 @@ pillow
 streamlit
 google-cloud-bigquery
 pyyaml
+google-cloud-storage
+slack-sdk
+XlsxWriter
+pywin32   # Windows 전용
 ```
 
 Python 기본 라이브러리인 `pathlib`, `datetime`, `json`, `subprocess`, `sys`, `re`, `os` 등은 `requirements.txt`에 작성하지 않습니다.
@@ -1638,6 +1667,21 @@ output/
 
 ---
 
+### 9.4b `thumbnail_inserter.py`
+
+#### 목적
+
+4단계 최종 Excel의 `Campaign Image` 열에 게시물 대표 이미지를 넣은 사본을 만듭니다. 수집과 삽입은 `thumbnail_collector/`가 담당합니다.
+
+#### 입력과 출력
+
+```text
+입력: ..._formatted_llm_completed.xlsx
+출력: ..._formatted_llm_completed_thumbnail.xlsx
+```
+
+실행 방법은 `Full Pipeline` 또는 `Individual Module` 탭을 사용합니다. 실패 처리와 주의점은 **1절**의 썸네일 단계 설명을 따릅니다.
+
 ---
 
 ### 9.5 `buzz_volume_adaptor.py`
@@ -1646,7 +1690,7 @@ output/
 
 1차·2차 등 여러 실행 결과를 통합하고 수동 정제한 최종 Excel에 캠페인별 Buzz Volume을 적재합니다.
 
-이 모듈은 `run_pipeline.py`의 1~4단계에 포함되지 않으며 별도로 실행합니다.
+이 모듈은 `run_pipeline.py`의 자동 실행 단계에 포함되지 않으며 별도로 실행합니다.
 
 #### 입력 파일 준비
 
@@ -1742,7 +1786,8 @@ output\Buzz_Volume\artifacts\response_samples\\
 | 2a | `raw_to_processed.py` | 같은 실행 차수의 Raw Excel | Processed Excel | 2b·4단계 입력 |
 | 2b | `consumer_reaction_url.py` | 같은 실행 차수의 Processed Excel | URL 컬럼이 갱신된 Processed Excel | 4단계 입력 |
 | 3 | `media_extractor.py` | 같은 실행 차수의 Raw Excel 및 게시물 URL | Media Result Excel 및 로컬 이미지·영상 | 4단계 입력 |
-| 4 | `llm_analysis_pipeline.py` | Processed Excel, Media Result, 미디어, Prompt, Schema | LLM 분석 결과 | 차수별 분석 산출물 |
+| 4 | `llm_analysis_pipeline.py` | Processed Excel, Media Result, 미디어, Prompt, Schema | LLM 분석 결과 | 썸네일 단계 입력 |
+| 썸네일 | `thumbnail_inserter.py` | LLM 분석 완료 Excel | 대표 이미지를 넣은 Excel | 차수별 최종 산출물 |
 | 수동 통합·정제 | 사용자 작업 | 1차·2차 등 여러 결과 | Buzz Volume 이외 항목이 완료된 통합 Excel | 5단계 입력 |
 | 5 | `buzz_volume_adaptor.py` | `output/Buzz_Volume`의 통합·정제 Excel | `completed`의 Buzz Volume 적재 완료 Excel | 최종 산출물 |
 
@@ -2128,6 +2173,15 @@ LLM 분석 단계에서는 Gemini API 사용 비용이 발생할 수 있습니�
 [ ] 입력 행 수와 성공·실패·제외 건수의 합이 일치한다.
 ```
 
+
+### 썸네일 결과
+
+```text
+[ ] ..._llm_completed_thumbnail.xlsx 파일이 생성되었다.
+[ ] Campaign Image 셀에 게시물에 맞는 이미지가 들어 있다.
+[ ] 수집하지 못한 행의 수를 확인했다.
+[ ] 이 파일을 openpyxl로 다시 저장하지 않았다.
+```
 
 ### Buzz Volume 결과
 
