@@ -30,6 +30,9 @@ def local_url(value, hyperlink=""):
             url = urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
         if url not in normalized:
             normalized.append(url)
+    if len(normalized) > 1:
+        # 게시물 링크와 댓글(/c/) 링크가 함께 적힌 셀은 게시물 링크를 대표로 쓴다.
+        normalized = [u for u in normalized if "/c/" not in urlsplit(u).path] or normalized
     if len(normalized) != 1 or not valid_url(normalized[0]):
         raise ValueError("대표 게시물 URL을 하나로 특정할 수 없습니다.")
     return normalized[0]
