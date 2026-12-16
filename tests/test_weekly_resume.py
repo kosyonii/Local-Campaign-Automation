@@ -18,12 +18,14 @@ RAW = "raw_to_processed.py"
 REACTION = "consumer_reaction_url.py"
 MEDIA = "media_extractor.py"
 LLM = "llm_analysis_pipeline.py"
+THUMBNAIL = "thumbnail_inserter.py"
 REQUIRED_INPUTS = {
     SPRINKLR: (),
     RAW: ("raw_excel",),
     REACTION: ("formatted_excel",),
     MEDIA: ("raw_excel",),
     LLM: ("formatted_excel", "media_result_excel"),
+    THUMBNAIL: ("llm_completed_excel",),
 }
 # 가짜 단계가 만드는 결과 파일
 STAGE_ARTIFACTS_WRITTEN = dict(STAGE_ARTIFACTS)
@@ -113,6 +115,8 @@ class Cloud:
             raise error
         if module_name == RAW:
             log_callback("Processed rows: 3")
+        if module_name == THUMBNAIL:
+            log_callback("[4/4] 완료: 2/3개 이미지 / 확인 필요 1개")
         for key in STAGE_ARTIFACTS_WRITTEN[module_name]:
             artifacts[key].write_bytes(module_name.encode())
         if module_name == REACTION:
@@ -155,7 +159,7 @@ def test_retry_continues_same_run_from_failed_stage(cloud, tmp_path):
     assert cloud.run("--collect-only", attempt=1) == 0
 
     assert cloud.run_numbers() == [1]
-    assert cloud.calls == [LLM]
+    assert cloud.calls == [LLM, THUMBNAIL]
     status = cloud.status(1)
     assert status["state"] == "succeeded"
     assert status["stages"][RAW]["result"] == "정리 3건"
@@ -285,7 +289,7 @@ def test_resume_run_continues_and_sends(cloud):
 
     assert cloud.run("--resume-run", "1", execution="e2") == 0
 
-    assert cloud.calls == [LLM]
+    assert cloud.calls == [LLM, THUMBNAIL]
     assert cloud.run_numbers() == [1]
     assert len(cloud.slack.messages) == 2
     assert "01차 생성 완료" in cloud.slack.texts[-1]
@@ -409,3 +413,39 @@ def test_resume_run_can_save_without_sending(cloud):
 def test_collect_only_is_rejected_with_send_only_modes(cloud, flags):
     with pytest.raises(SystemExit):
         cloud.run("--collect-only", *flags)
+
+
+def test_report_with_images_is_delivered_under_the_same_name(cloud):
+    assert cloud.run() == 0
+
+    status = cloud.status(1)
+    assert status["stages"][THUMBNAIL]["result"] == "이미지 2/3개, 확인 필요 1개"
+    report = status["files"][0]
+    assert report.startswith("6_thumbnail/") and report.endswith("_llm_completed_01.xlsx")
+    assert cloud.bucket.store[f"{PREFIX}/runs/01/{report}"] == THUMBNAIL.encode()
+    assert "이미지 없는" not in cloud.slack.texts[0]
+
+
+def test_thumbnail_failure_delivers_report_without_images(cloud):
+    cloud.fail_at(THUMBNAIL)
+
+    assert cloud.run() == 0
+
+    status = cloud.status(1)
+    assert status["state"] == "succeeded"
+    assert status["stages"][THUMBNAIL]["state"] == "failed"
+    assert status["files"][0].startswith("report/")
+    assert "이미지 없는 엑셀" in cloud.slack.texts[0]
+
+
+def test_run_saved_before_the_thumbnail_stage_existed_can_resume(cloud):
+    cloud.fail_at(LLM)
+    assert cloud.run("--collect-only", attempt=0) == 1
+    name = f"{PREFIX}/runs/01/status.json"
+    data = json.loads(cloud.bucket.store[name])
+    del data["stages"][THUMBNAIL]
+    cloud.bucket.blob(name).upload_from_string(json.dumps(data))
+    cloud.fail_at(None)
+
+    assert cloud.run("--collect-only", attempt=1) == 0
+    assert cloud.status(1)["stages"][THUMBNAIL]["state"] == "done"

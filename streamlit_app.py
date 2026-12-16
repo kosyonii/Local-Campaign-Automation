@@ -40,6 +40,7 @@ REQUIRED_PROJECT_FILES = (
     "consumer_reaction_url.py",
     "media_extractor.py",
     "llm_analysis_pipeline.py",
+    "thumbnail_inserter.py",
 )
 
 BUZZ_VOLUME_REQUIRED_FILES = (
@@ -53,6 +54,7 @@ MODULE_LABELS = {
     "consumer_reaction_url.py": "Consumer Reaction URL",
     "media_extractor.py": "Media Extraction",
     "llm_analysis_pipeline.py": "LLM Analysis",
+    "thumbnail_inserter.py": "Thumbnail",
 }
 
 MODULE_ORDER = tuple(MODULE_LABELS)
@@ -2150,6 +2152,7 @@ def _render_individual_module_tab(
             "sprinklr_export_excel.py": "raw_excel",
             "raw_to_processed.py": "formatted_excel",
             "media_extractor.py": "media_result_excel",
+            "thumbnail_inserter.py": "thumbnail_excel",
         }
 
         artifact_key = output_key_by_module.get(

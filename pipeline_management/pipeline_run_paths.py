@@ -38,6 +38,7 @@ MODULE_IMPORT_PATHS = {
     "media_extractor.py": "data_collection.media_extractor",
     "raw_to_processed.py": "data_processing.raw_to_processed",
     "llm_analysis_pipeline.py": "data_processing.llm_analysis_pipeline",
+    "thumbnail_inserter.py": "data_processing.thumbnail_inserter",
     BUZZ_VOLUME_MODULE: "buzz_volume.buzz_volume_adaptor",
 }
 

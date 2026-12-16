@@ -19,6 +19,7 @@ STAGE_DIRS = {
     "consumer_reaction_url.py": "3_reaction",
     "media_extractor.py": "4_media",
     "llm_analysis_pipeline.py": "5_llm",
+    "thumbnail_inserter.py": "6_thumbnail",
 }
 # 단계의 결과 파일. 마지막 항목이 없으면 그 단계는 끝난 것이 아니다.
 STAGE_ARTIFACTS = {
@@ -27,6 +28,7 @@ STAGE_ARTIFACTS = {
     "consumer_reaction_url.py": ("formatted_excel",),
     "media_extractor.py": ("media_result_excel",),
     "llm_analysis_pipeline.py": ("llm_log_excel", "llm_completed_excel"),
+    "thumbnail_inserter.py": ("thumbnail_excel",),
 }
 CHECKPOINT_NAME = "checkpoint.tar"
 # 발송할 최종 엑셀은 5_llm/이 아니라 여기에 차수 번호를 붙여 저장한다.
@@ -49,6 +51,10 @@ def upload_outputs(
             continue
         if key == "llm_completed_excel":
             name = f"{REPORT_DIR}/{path.stem}_{run_paths.run_number:02d}{path.suffix}"
+        elif key == "thumbnail_excel":
+            # 받는 파일 이름이 이미지 없는 결과와 같도록 LLM 결과의 이름을 쓴다.
+            report = artifacts["llm_completed_excel"]
+            name = f"{stage_dir}/{report.stem}_{run_paths.run_number:02d}{report.suffix}"
         else:
             name = f"{stage_dir}/{path.name}"
         uploads.append((name, path))

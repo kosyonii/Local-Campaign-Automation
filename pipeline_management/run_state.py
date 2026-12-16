@@ -45,6 +45,17 @@ class RunState:
             self._generation = blob.generation
 
 
+def _new_stage() -> dict:
+    return {
+        "state": "pending",
+        "attempts": 0,
+        "started_at": None,
+        "finished_at": None,
+        "result": None,
+        "files": [],
+    }
+
+
 def _new_data(execution: str) -> dict:
     return {
         "version": 1,
@@ -57,15 +68,7 @@ def _new_data(execution: str) -> dict:
         "summary": "",
         "files": [],
         "stages": {
-            module: {
-                "state": "pending",
-                "attempts": 0,
-                "started_at": None,
-                "finished_at": None,
-                "result": None,
-                "files": [],
-            }
-            for module in PIPELINE_MODULES
+            module: _new_stage() for module in PIPELINE_MODULES
         },
         "failures": [],
     }
@@ -107,6 +110,9 @@ def load_run(bucket: storage.Bucket, prefix: str, number: int) -> RunState | Non
         return None
     generation = blob.generation
     data = json.loads(blob.download_as_text(if_generation_match=generation))
+    # 단계가 추가되기 전에 저장한 차수도 이어서 실행할 수 있게 한다.
+    for module in PIPELINE_MODULES:
+        data["stages"].setdefault(module, _new_stage())
     return RunState(bucket, prefix, number, data, generation)
 
 
