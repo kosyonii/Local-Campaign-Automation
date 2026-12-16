@@ -269,7 +269,7 @@ pip 방식은 `git pull` 후 `pyproject.toml`/`requirements.txt`가 바뀌었을
 
 본 프로젝트는 Sprinklr에서 Local Campaign 데이터를 추출하고, 데이터를 정제한 뒤 게시물의 이미지·영상 미디어를 확보하여 LLM 분석 결과까지 생성하는 자동화 파이프라인입니다.
 
-`run_pipeline.py`는 다음 5개 모듈을 실행합니다. 2b와 3단계는 동시에 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
+`run_pipeline.py`는 다음 6개 모듈을 실행합니다. 2b와 3단계는 동시에 실행합니다. 사용자는 Sprinklr 조회 시작 시각과 종료 시각만 입력하며, 후속 모듈에서 사용하는 `YYMMDD` 작업 날짜는 종료 시각을 기준으로 자동 생성됩니다.
 
 ```text
 run_pipeline.py
@@ -278,7 +278,8 @@ run_pipeline.py
     ├─ [2a] raw_to_processed.py
     ├─ [2b] consumer_reaction_url.py   # 3단계와 동시 실행
     ├─ [3] media_extractor.py
-    └─ [4] llm_analysis_pipeline.py
+    ├─ [4] llm_analysis_pipeline.py
+    └─ [썸네일] thumbnail_inserter.py
 ```
 
 각 단계의 주요 역할은 다음과 같습니다.
@@ -287,6 +288,17 @@ run_pipeline.py
 2. Raw Excel을 분석 가능한 형태로 전처리(2a)하고 소비자 댓글·답글 링크를 추가(2b)
 3. 게시물별 이미지 및 영상 파일 추출
 4. 프롬프트와 미디어를 LLM에 전달하여 분석 결과 생성
+
+썸네일 단계는 게시물의 대표 이미지를 `Campaign Image` 열의 셀 안에 넣고 `..._llm_completed_thumbnail.xlsx`를 만듭니다. `llm_completed` 파일은 그대로 둡니다.
+
+- 이미지는 셀에 꽉 차게 잘라 넣습니다(행 높이 104.25, 열 너비 32).
+- 수집하지 못한 행은 칸을 비우고 실행은 성공 처리합니다. 건수는 run_status의 썸네일 단계 결과에 남습니다.
+- 삽입 단계 자체가 실패하면 이미지 없는 엑셀을 경고와 함께 발송합니다.
+- URL 칸에 게시물 링크와 댓글(`/c/`) 링크가 함께 있으면 게시물 링크를 씁니다. `Campaign Name`이 빈 행은 건너뜁니다.
+- 다른 방법으로 받지 못한 게시물의 URL은 thumbdownloader.com에 전달됩니다.
+- **이 엑셀을 openpyxl로 다시 저장하면 셀 안 이미지가 사라집니다.**
+
+수집 코드는 팀에서 배포한 썸네일 수집기(2026-12-16판)를 `thumbnail_collector/`에 복사한 것입니다. 위의 `/c/` 링크 처리(`campaign_profiles.py`)만 수정했습니다.
 
 `buzz_volume_adaptor.py`는 위 1~4단계와 별도로 실행합니다. 1차·2차 등 여러 실행 결과를 통합하고 수동 정제까지 완료한 최종 Excel을 `output/Buzz_Volume` 폴더에 넣은 뒤 실행합니다.
 
