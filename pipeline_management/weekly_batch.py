@@ -21,7 +21,7 @@ from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
 from .checkpoint_utils import CHECKPOINT_STORAGE_PREFIX_ENV
 from .failure_info import ModuleExecutionError, mask_secrets
-from .gemini_client import gemini_api_key
+from .gemini_client import gemini_api_key, use_vertex
 from .pipeline_run_paths import MEDIA_ROOT, OUTPUT_ROOT, PROJECT_ROOT, PipelineRunPaths
 from .pipeline_service import (
     PipelineProgress,
@@ -94,6 +94,8 @@ def record_result(line: str, results: dict[str, str]) -> None:
         if counts:
             text += f", {sum(counts.values())}건 건너뜀"
         results["llm_analysis_pipeline.py"] = text
+    elif match := re.match(r"\[4/4\] 완료: (\d+/\d+)개 이미지 / 확인 필요 (\d+)개", line):
+        results["thumbnail_inserter.py"] = f"이미지 {match[1]}개, 확인 필요 {match[2]}개"
 
 
 def create_slack_client(token: str) -> WebClient:
@@ -363,7 +365,7 @@ def run_stages(
     def stage_environment(module: str) -> dict[str, str]:
         return {CHECKPOINT_STORAGE_PREFIX_ENV: f"{state.path}/{STAGE_DIRS[module]}"}
 
-    if "llm_analysis_pipeline.py" not in done and not gemini_api_key():
+    if "llm_analysis_pipeline.py" not in done and not use_vertex() and not gemini_api_key():
         notes.append("GEMINI_API_KEY 설정을 확인하세요.")
         raise RuntimeError("Gemini API key missing")
     restore_outputs(bucket, state.path, stages, run_paths)
@@ -422,6 +424,12 @@ def publish_result(
             for file in state.data["stages"]["llm_analysis_pipeline.py"]["files"]
             if file.startswith(f"{REPORT_DIR}/")
         )
+        # 이미지 삽입에 실패하면 이미지 없는 LLM 결과를 보낸다.
+        thumbnail = state.data["stages"]["thumbnail_inserter.py"]
+        if thumbnail["state"] == "done":
+            report = thumbnail["files"][0]
+        else:
+            notes.append("썸네일 삽입에 실패해 이미지 없는 엑셀을 보냅니다.")
         files = [report, name]
     reaction = state.data["stages"].get("consumer_reaction_url.py", {})
     if YOUTUBE_KEY_MISSING in (reaction.get("result") or ""):

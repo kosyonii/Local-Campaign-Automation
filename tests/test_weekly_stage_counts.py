@@ -70,6 +70,7 @@ def test_summary_warns_about_missing_youtube_key(missing, tmp_path, monkeypatch)
             "stages": {
                 "consumer_reaction_url.py": stage(result),
                 "llm_analysis_pipeline.py": stage("1건 성공, 0건 실패"),
+                "thumbnail_inserter.py": stage("이미지 1/1개, 확인 필요 0개"),
             },
             "failures": [],
         },

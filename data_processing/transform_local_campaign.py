@@ -26,7 +26,7 @@ GCS_KEY_PATH = (
 if GCS_KEY_PATH:
     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = GCS_KEY_PATH
 
-BUCKET_NAME = "slcc-local-campaign-images"
+BUCKET_NAME = os.getenv("CAMPAIGN_IMAGE_BUCKET") or "slcc-local-campaign-images"
 GCS_FOLDER = "campaign_images"
 
 HEADER_ROW_INDEX = 0

@@ -104,6 +104,12 @@ CHANNEL_ALIASES = {
 }
 
 PAGE_TIMEOUT_MS = 45_000
+FB_COMMENT_VISIBLE_TIMEOUT_MS = 10_000
+FB_BUTTON_TEXT_TIMEOUT_MS = 300
+FB_BUTTON_CLICK_TIMEOUT_MS = 1_000
+TIKTOK_CDP_CONNECT_TIMEOUT_MS = 10_000
+TIKTOK_CDP_PROBE_TIMEOUT_SECONDS = 1.5
+TIKTOK_CLICK_TIMEOUT_MS = 1_000
 
 # 첫 로그인 또는 로그인 세션 만료 시에만 일반 Microsoft Edge를 띄운다.
 # 로그인 순간에는 Playwright 제어를 완전히 해제하여 Google SSO도 사용할 수 있게 한다.
@@ -506,6 +512,7 @@ def _youtube_video_id_from_url(
 
 # 최초 요청 이후 추가로 재시도하는 횟수. 일시 오류에만 적용한다.
 YOUTUBE_API_MAX_RETRIES = 3
+YOUTUBE_API_TIMEOUT_SECONDS = 20
 YOUTUBE_API_RETRY_BASE_SECONDS = 1.0
 # quotaExceeded(일일 쿼터 소진), keyInvalid, commentsDisabled 등은
 # 같은 요청이 계속 실패하므로 재시도하지 않는다.
@@ -527,7 +534,7 @@ def _fetch_youtube_data(
     )
     for attempt in range(YOUTUBE_API_MAX_RETRIES + 1):
         try:
-            with urlopen(request, timeout=20) as response:
+            with urlopen(request, timeout=YOUTUBE_API_TIMEOUT_SECONDS) as response:
                 return json.load(response)
         except HTTPError as exc:
             try:
@@ -1292,7 +1299,7 @@ class CommentExtractorSession:
             playwright.chromium
             .connect_over_cdp(
                 TIKTOK_CDP_ENDPOINT,
-                timeout=10_000,
+                timeout=TIKTOK_CDP_CONNECT_TIMEOUT_MS,
             )
         )
 
@@ -2709,7 +2716,7 @@ def _fb_verified_live_comment_url(
         verification.goto(destination, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
         verification.locator(
             f"[role='article'] a[href*='comment_id={comment_id}']"
-        ).first.wait_for(timeout=10_000)
+        ).first.wait_for(timeout=FB_COMMENT_VISIBLE_TIMEOUT_MS)
         displayed_author = _fb_build_comment_author_map(verification).get(comment_id)
         if displayed_author and original_author[0] & displayed_author[0]:
             return destination
@@ -2808,7 +2815,7 @@ def _fb_try_expand_comments(
         try:
             text = (
                 button.inner_text(
-                    timeout=300
+                    timeout=FB_BUTTON_TEXT_TIMEOUT_MS
                 )
                 or ""
             ).strip()
@@ -2829,7 +2836,7 @@ def _fb_try_expand_comments(
                 continue
 
             button.click(
-                timeout=1_000
+                timeout=FB_BUTTON_CLICK_TIMEOUT_MS
             )
 
             page.wait_for_timeout(
@@ -3479,7 +3486,7 @@ def _tt_cdp_available() -> bool:
                 f"{TIKTOK_CDP_ENDPOINT}"
                 "/json/version"
             ),
-            timeout=1.5,
+            timeout=TIKTOK_CDP_PROBE_TIMEOUT_SECONDS,
         ) as response:
             return (
                 200
@@ -3620,7 +3627,7 @@ def _tt_trigger_comment_loading(
                     continue
 
                 candidate.click(
-                    timeout=1_000
+                    timeout=TIKTOK_CLICK_TIMEOUT_MS
                 )
 
                 page.wait_for_timeout(

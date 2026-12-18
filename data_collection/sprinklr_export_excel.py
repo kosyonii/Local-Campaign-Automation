@@ -26,7 +26,7 @@ from openpyxl.utils.dataframe import dataframe_to_rows
 
 from dotenv import load_dotenv
 
-from pipeline_management.settings import prompt_sprinklr_datetimes
+from pipeline_management.settings import SPRINKLR_BASE_URL, prompt_sprinklr_datetimes
 
 from pipeline_management import sprinklr_rate_limiter
 from pipeline_management.checkpoint_utils import (
@@ -228,7 +228,6 @@ RAW_DATA_SHEET_COLUMNS = {
 # =========================================================
 
 """사용자 설정 필요"""
-SPRINKLR_BASE_URL = "https://api3.sprinklr.com/prod"
 ENDPOINT = "/api/v2/reports/query"
 
 # 보안상 실제 값은 코드에 직접 쓰기보다 환경변수로 관리

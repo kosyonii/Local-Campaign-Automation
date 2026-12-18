@@ -46,12 +46,20 @@ def test_skipped_modules_do_not_run_and_given_folders_are_used(calls, run_paths)
         progress_callback=lambda event: progress.append(event.module_name),
     )
 
-    assert [call.module for call in calls] == ["media_extractor.py", "llm_analysis_pipeline.py"]
+    assert [call.module for call in calls] == [
+        "media_extractor.py",
+        "llm_analysis_pipeline.py",
+        "thumbnail_inserter.py",
+    ]
     assert calls[0].environment == {"STAGE": "media_extractor.py"}
     assert calls[1].environment == {"STAGE": "llm_analysis_pipeline.py"}
     assert all(call.run_paths is run_paths and call.failure_callback is print for call in calls)
     assert result.run_paths is run_paths
-    assert set(progress) == {"media_extractor.py", "llm_analysis_pipeline.py"}
+    assert set(progress) == {
+        "media_extractor.py",
+        "llm_analysis_pipeline.py",
+        "thumbnail_inserter.py",
+    }
 
 
 def test_both_concurrent_modules_can_be_skipped(calls, run_paths):
@@ -66,6 +74,7 @@ def test_both_concurrent_modules_can_be_skipped(calls, run_paths):
         "sprinklr_export_excel.py",
         "raw_to_processed.py",
         "llm_analysis_pipeline.py",
+        "thumbnail_inserter.py",
     ]
 
 
@@ -76,4 +85,4 @@ def test_only_media_skipped_still_runs_reaction(calls, run_paths):
 
     modules = [call.module for call in calls]
     assert "consumer_reaction_url.py" in modules and "media_extractor.py" not in modules
-    assert [call.environment for call in calls] == [None] * 4
+    assert [call.environment for call in calls] == [None] * 5

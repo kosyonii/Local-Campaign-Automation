@@ -157,3 +157,20 @@ def test_deliver_does_not_select_success_from_a_different_period(env):
     assert run("--deliver") == 0
     assert "수집 결과 없음" in slack.texts[0]
     assert slack.uploads == []
+
+
+def test_vertex_run_does_not_require_api_key(env, monkeypatch):
+    _, _, run = env
+    started = []
+    monkeypatch.setattr(weekly_batch, "gemini_api_key", lambda: "")
+    monkeypatch.setenv("GOOGLE_GENAI_USE_ENTERPRISE", "true")
+
+    def stop_pipeline(*args, **kwargs):
+        started.append(True)
+        raise RuntimeError("stop after the key check")
+
+    monkeypatch.setattr(weekly_batch, "run_local_campaign_pipeline", stop_pipeline)
+
+    run("--collect-only")
+
+    assert started == [True]

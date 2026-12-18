@@ -7,6 +7,7 @@ from .pipeline_run_paths import PROJECT_ROOT
 
 PIPELINE_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 SPRINKLR_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+SPRINKLR_BASE_URL = "https://api3.sprinklr.com/prod"
 
 
 def load_config(path: Path = PIPELINE_CONFIG_PATH) -> dict:
