@@ -196,7 +196,7 @@ YouTube 댓글 수집은 로컬과 Cloud Run에서 모두 YouTube Data API v3를
 
 ```yaml
 gemini:
-  model: gemini-4-hydrogen
+  model: gemini-helium
 
 sprinklr:
   start_datetime: null

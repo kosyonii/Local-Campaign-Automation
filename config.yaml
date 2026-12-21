@@ -15,7 +15,7 @@ cloud:
   task_timeout_seconds: 7200
 
 gemini:
-  model: gemini-4-hydrogen
+  model: gemini-helium
 
 sprinklr:
   # Optional default for manual Sprinklr export. Times are in Asia/Seoul.
