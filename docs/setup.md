@@ -29,6 +29,24 @@
 | VS Code | 선택 | |
 | uv | 선택, 권장 (패키지 설치가 빠르고 버전이 고정됨) | `uv --version` |
 
+### Git 설치
+
+```powershell
+winget install --id Git.Git -e
+```
+
+### Python 설치
+
+```powershell
+winget install --id Python.Python.3.14 -e
+```
+
+### uv 설치 (권장)
+
+```powershell
+winget install --id astral-sh.uv -e
+```
+
 설치 후 PowerShell을 **새로 열어서** 위 명령으로 확인합니다.
 
 ## 최초 1회 세팅
