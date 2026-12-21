@@ -67,7 +67,7 @@ def test_images_go_into_a_copy_and_failed_rows_stay_blank(
         assert len([n for n in package.namelist() if n.startswith("xl/media/")]) == 1
         assert any(n.startswith("xl/richData/") for n in package.namelist())
     sheet = openpyxl.load_workbook(output)["로컬 캠페인 리스트_QHB8"]
-    assert sheet.column_dimensions["C"].width == 32
+    assert sheet.column_dimensions["C"].width == 15.26953125
     assert [sheet.row_dimensions[row].height for row in (2, 3)] == [104.25, 104.25]
     assert sheet["C3"].value is None
     assert "1/2개 이미지 / 확인 필요 1개" in capsys.readouterr().out

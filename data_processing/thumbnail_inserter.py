@@ -26,7 +26,8 @@ from pipeline_management.pipeline_service import (
 # 수집기는 서로를 최상위 모듈 이름으로 import한다.
 COLLECTOR_DIR = PROJECT_ROOT / "thumbnail_collector"
 IMAGE_HEADER = "Campaign Image"
-IMAGE_COLUMN_WIDTH = 32
+# Stored width includes column padding, calibrated for 14.5 in Teams.
+IMAGE_COLUMN_WIDTH = 15.26953125
 ROW_HEIGHT = 104.25
 
 
