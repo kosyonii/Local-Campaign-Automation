@@ -457,9 +457,7 @@ def build_gemini_judge(
         max_output_tokens=lap.MAX_OUTPUT_TOKENS,
         response_mime_type="application/json",
         response_json_schema=JUDGE_RESPONSE_SCHEMA,
-        # thinking_config는 일부러 지정하지 않는다. low/minimal로 두면 reason 깨짐은
-        # 사라지지만 모바일 맥락 판정이 약해져(260927 행 205: 📱·SmartThings 원격 제어)
-        # 12/12 NON_MOBILE_ONLY가 된다. 누락률이 우선이라 기본값을 유지한다.
+        thinking_config=lap.gemini_thinking_config(lap.GEMINI_MODEL),
     )
 
     def call(query: ScopeQuery) -> Judgement:

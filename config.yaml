@@ -16,6 +16,7 @@ cloud:
 
 gemini:
   model: gemini-helium
+  thinking_level: MEDIUM
 
 sprinklr:
   # Optional default for manual Sprinklr export. Times are in Asia/Seoul.

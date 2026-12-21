@@ -3,6 +3,13 @@ import os
 from dotenv import load_dotenv
 
 from .pipeline_run_paths import PROJECT_ROOT
+from .settings import load_config_section
+
+
+def gemini_thinking_config(model: str) -> dict | None:
+    if model != "gemini-helium":
+        return None
+    return {"thinking_level": load_config_section("gemini")["thinking_level"]}
 
 
 def gemini_api_key() -> str:

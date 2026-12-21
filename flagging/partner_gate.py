@@ -325,7 +325,6 @@ def build_gemini_judge(
 ) -> Judge:
     """기존 4단계의 create_genai_client / 모델 / 재시도 설정을 재사용한다.
 
-    thinking_config는 지정하지 않는다(scope 게이트와 같은 이유: 판정이 약해질 수 있음).
     """
 
     if str(BASE_DIR) not in sys.path:
@@ -342,6 +341,7 @@ def build_gemini_judge(
         max_output_tokens=lap.MAX_OUTPUT_TOKENS,
         response_mime_type="application/json",
         response_json_schema=JUDGE_RESPONSE_SCHEMA,
+        thinking_config=lap.gemini_thinking_config(lap.GEMINI_MODEL),
     )
 
     def call(query: PartnerQuery) -> Judgement:

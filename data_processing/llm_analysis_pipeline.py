@@ -23,7 +23,7 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from dotenv import load_dotenv
 
-from pipeline_management.gemini_client import auth_label
+from pipeline_management.gemini_client import auth_label, gemini_thinking_config
 from pipeline_management.gemini_client import create_genai_client as create_genai_client
 from pipeline_management.settings import (
     PIPELINE_CONFIG_PATH,
@@ -2605,6 +2605,7 @@ def call_gemini_for_input(
         max_output_tokens=MAX_OUTPUT_TOKENS,
         response_mime_type="application/json",
         response_json_schema=prompt_bundle.response_schema,
+        thinking_config=gemini_thinking_config(GEMINI_MODEL),
     )
 
     last_exception: Exception | None = None
